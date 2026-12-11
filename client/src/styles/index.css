@@ -1,0 +1,162 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --mayhem-blue: #0084ff;
+  --mayhem-purple: #8e2de2;
+  --mayhem-yellow: #ffd200;
+  --mayhem-green: #2ecc71;
+  --mayhem-red: #ff3b3b;
+  --mayhem-sky: #5ec8ff;
+  --mayhem-navy: #162a6b;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: 'Nunito', system-ui, sans-serif;
+  overflow-x: hidden;
+  background: linear-gradient(180deg, #7ad4ff 0%, #5ec8ff 42%, #3ba8f5 100%);
+  color: #162a6b;
+}
+
+@layer components {
+  .bg-arcade-sky {
+    background: linear-gradient(
+      180deg,
+      #7ad4ff 0%,
+      #5ec8ff 38%,
+      #4bb8f5 72%,
+      #3aa0ea 100%
+    );
+  }
+
+  .cloud {
+    background: #fff;
+    border-radius: 999px;
+    box-shadow:
+      22px 8px 0 -4px #fff,
+      44px 4px 0 -8px #fff,
+      -18px 6px 0 -6px #fff,
+      0 0 0 3px rgba(17, 17, 17, 0.06);
+    opacity: 0.92;
+  }
+
+  .chunky-btn {
+    @apply relative inline-flex items-center justify-center
+      border-[3.5px] border-black font-display font-bold uppercase tracking-wide
+      shadow-chunky transition-[transform,box-shadow,filter] duration-150 select-none;
+    isolation: isolate;
+  }
+
+  .chunky-btn-sheen {
+    position: absolute;
+    inset: 3px 4px auto 4px;
+    height: 42%;
+    border-radius: inherit;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0));
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .chunky-btn:hover:not(:disabled) {
+    @apply -translate-y-1 brightness-105;
+  }
+
+  .chunky-btn:active:not(:disabled) {
+    @apply translate-y-1 shadow-chunky-pressed brightness-95;
+  }
+
+  .chunky-btn:disabled {
+    @apply cursor-not-allowed opacity-55;
+  }
+
+  .panel-arcade {
+    @apply rounded-[22px] border-[3.5px] border-black bg-white/90 shadow-chunky backdrop-blur-md;
+    animation: panelIn 0.45s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  }
+
+  .status-pill {
+    @apply rounded-xl border-[3px] border-black bg-mayhem-navy text-white shadow-chunky-sm;
+  }
+
+  .text-outline {
+    text-shadow:
+      -2px -2px 0 #111,
+      2px -2px 0 #111,
+      -2px 2px 0 #111,
+      2px 2px 0 #111,
+      0 3px 0 #111,
+      3px 0 0 #111,
+      -3px 0 0 #111;
+  }
+
+  .mayhem-logo-text {
+    color: #fff;
+    -webkit-text-stroke: 5px #111;
+    paint-order: stroke fill;
+    text-shadow: 0 5px 0 rgba(0, 0, 0, 0.35);
+    letter-spacing: -0.02em;
+  }
+
+  @supports not (-webkit-text-stroke: 5px #111) {
+    .mayhem-logo-text {
+      text-shadow:
+        -3px -3px 0 #111,
+        3px -3px 0 #111,
+        -3px 3px 0 #111,
+        3px 3px 0 #111,
+        0 5px 0 #111;
+    }
+  }
+}
+
+@keyframes panelIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Confetti pieces */
+.confetti-piece {
+  position: absolute;
+  top: -5%;
+  border-radius: 2px;
+  animation-name: confettiFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  pointer-events: none;
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translateY(-12vh) translateX(0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(112vh) translateX(var(--drift, 12px)) rotate(640deg);
+    opacity: 0.55;
+  }
+}
+
+/* Smooth page focus */
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(142, 45, 226, 0.35);
+}
