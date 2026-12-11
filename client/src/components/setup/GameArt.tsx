@@ -107,26 +107,38 @@ function BodySwapArt() {
   return (
     <svg viewBox="0 0 220 120" width="100%" height="100%" aria-hidden>
       <defs>
-        <linearGradient id="bsBg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#D46BFF" />
-          <stop offset="100%" stopColor="#8E2DE2" />
+        <linearGradient id="bsSky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3ECF7A" />
+          <stop offset="100%" stopColor="#1F9A58" />
+        </linearGradient>
+        <linearGradient id="bsFloor" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#E0B46E" />
+          <stop offset="100%" stopColor="#8B5E34" />
         </linearGradient>
         <linearGradient id="bsArrow" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#FFE86A" />
           <stop offset="100%" stopColor="#FFB800" />
         </linearGradient>
       </defs>
-      <rect x="10" y="12" width="200" height="96" rx="16" fill="url(#bsBg)" stroke="#111" strokeWidth="3.5" />
-      <ellipse cx="110" cy="92" rx="70" ry="10" fill="#000" opacity="0.15" />
-      <Stick x={58} y={52} color="#FF3B3B" scale={1.05} pose="wave" />
-      <Stick x={162} y={52} color="#0095FF" scale={1.05} pose="jump" />
-      {/* swap arrows badge */}
-      <g transform="translate(110 52)">
-        <circle cx="0" cy="0" r="22" fill="url(#bsArrow)" stroke="#111" strokeWidth="3" />
+      <rect x="10" y="12" width="200" height="96" rx="16" fill="url(#bsSky)" stroke="#111" strokeWidth="3.5" />
+      <rect x="28" y="48" width="164" height="52" rx="12" fill="url(#bsFloor)" stroke="#111" strokeWidth="3" />
+      <ellipse cx="110" cy="98" rx="62" ry="8" fill="#000" opacity="0.18" />
+      {/* torches */}
+      <circle cx="48" cy="42" r="6" fill="#FF8C00" opacity="0.7" />
+      <circle cx="172" cy="42" r="6" fill="#FF8C00" opacity="0.7" />
+      <Stick x={54} y={58} color="#FF3B3B" scale={1.05} pose="wave" />
+      <Stick x={166} y={58} color="#0095FF" scale={1.05} pose="jump" />
+      <path d="M70 48 L90 30" stroke="#111" strokeWidth="5" strokeLinecap="round" />
+      <path d="M70 48 L90 30" stroke="#EEF2FA" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M150 48 L130 30" stroke="#111" strokeWidth="5" strokeLinecap="round" />
+      <path d="M150 48 L130 30" stroke="#EEF2FA" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="110" cy="62" r="10" fill="#FFE86A" opacity="0.55" stroke="#fff" strokeWidth="2" />
+      <g transform="translate(110 62)">
+        <circle cx="0" cy="0" r="16" fill="url(#bsArrow)" stroke="#111" strokeWidth="3" />
         <path
-          d="M-10 -4 H8 M8 -4 L4 -8 M8 -4 L4 0 M10 6 H-8 M-8 6 L-4 2 M-8 6 L-4 10"
+          d="M-8 -3 H7 M7 -3 L4 -6 M7 -3 L4 0 M8 5 H-7 M-7 5 L-4 2 M-7 5 L-4 8"
           stroke="#111"
-          strokeWidth="3"
+          strokeWidth="2.6"
           strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
@@ -141,17 +153,31 @@ function HexFallArt() {
     <svg viewBox="0 0 220 120" width="100%" height="100%" aria-hidden>
       <defs>
         <linearGradient id="hfSky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#FFC14A" />
-          <stop offset="100%" stopColor="#FF8C00" />
+          <stop offset="0%" stopColor="#7ED6FF" />
+          <stop offset="55%" stopColor="#5EC8FF" />
+          <stop offset="100%" stopColor="#3AA4E8" />
         </linearGradient>
       </defs>
       <rect x="10" y="12" width="200" height="96" rx="16" fill="url(#hfSky)" stroke="#111" strokeWidth="3.5" />
+      {/* fluffy clouds */}
+      <ellipse cx="48" cy="32" rx="18" ry="9" fill="#fff" opacity="0.85" />
+      <ellipse cx="62" cy="34" rx="12" ry="7" fill="#fff" opacity="0.85" />
+      <ellipse cx="168" cy="28" rx="20" ry="10" fill="#fff" opacity="0.8" />
+      {/* floating island */}
+      <ellipse cx="175" cy="52" rx="22" ry="7" fill="#8B7355" />
+      <ellipse cx="175" cy="48" rx="20" ry="6" fill="#3DDC78" />
+      {/* purple pillar + gold rail hint */}
+      <rect x="28" y="48" width="10" height="42" rx="3" fill="#6B3A9A" stroke="#111" strokeWidth="1.5" />
+      <rect x="24" y="44" width="18" height="7" rx="2" fill="#FFD200" stroke="#111" strokeWidth="1.4" />
       {/* hexes */}
-      <Hex x={70} y={78} size={22} fill="#8E2DE2" />
-      <Hex x={100} y={62} size={24} fill="#FFD200" />
-      <Hex x={132} y={78} size={22} fill="#0095FF" />
-      <Hex x={100} y={90} size={18} fill="#B24BFF" opacity={0.7} />
-      <Stick x={100} y={42} color="#2ED33C" scale={1} pose="jump" />
+      <Hex x={78} y={78} size={20} fill="#8E2DE2" />
+      <Hex x={108} y={58} size={24} fill="#FFD200" />
+      <Hex x={138} y={78} size={20} fill="#00AEFF" />
+      <Hex x={108} y={88} size={16} fill="#B24BFF" opacity={0.75} />
+      {/* glowing crown */}
+      <circle cx="110" cy="30" r="10" fill="#FFE86A" opacity="0.35" />
+      <path d="M98 36 L102 26 L107 32 L110 22 L113 32 L118 26 L122 36 Z" fill="#FFD200" stroke="#111" strokeWidth="1.6" />
+      <Stick x={108} y={40} color="#0095FF" scale={1} pose="jump" />
     </svg>
   );
 }
@@ -220,7 +246,7 @@ export const GAME_CARD_COLORS: Record<
 > = {
   hideout: { bg: '#2ECC71', bgDeep: '#1a9c4a', accent: '#FF8C00', title: 'Hideout' },
   body_swap: { bg: '#A855F7', bgDeep: '#7C1FD4', accent: '#FF8C00', title: 'Body Swap' },
-  hex_fall: { bg: '#FF9F1A', bgDeep: '#E07800', accent: '#FF8C00', title: 'Hex Fall' },
+  hex_fall: { bg: '#5EC8FF', bgDeep: '#3A7AD9', accent: '#FFD200', title: 'Hex Fall' },
   bumper_brawl: { bg: '#00B4E6', bgDeep: '#0088b0', accent: '#FF8C00', title: 'Bumper Brawl' },
 };
 

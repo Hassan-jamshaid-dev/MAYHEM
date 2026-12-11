@@ -108,10 +108,21 @@ export interface PlayerStateSnapshot {
   eliminated: boolean;
   role?: string;
   cooldown?: number;
+  /** Visual / outer color (may be shuffled in Body Swap). */
   color: string;
   skin: string;
   trail: string;
   score: number;
+  /** Hex Fall platform rung (0 = top). */
+  layer?: number;
+  /** Current HP (Body Swap combat). */
+  hp?: number;
+  maxHp?: number;
+  /**
+   * Fixed true/inner identity color (Body Swap).
+   * Clients must only surface this for the local player — never spoil others' IDs in UI.
+   */
+  trueColor?: string;
 }
 
 export interface GameStateSnapshot {

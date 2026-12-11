@@ -4,6 +4,7 @@ import type { GameStateSnapshot, MatchSummary, RoundResult } from '@mayhem/share
 import ChunkyButton from '../components/ui/ChunkyButton';
 import ArcadeBackground from '../components/ui/ArcadeBackground';
 import HexFallHud from '../components/game/HexFallHud';
+import BodySwapHud from '../components/game/BodySwapHud';
 import PhaserGame from '../game/PhaserGame';
 import { useKeyboardInput, useKeySet } from '../hooks/useKeyboardInput';
 import { useMatch } from '../state/MatchContext';
@@ -26,6 +27,7 @@ export default function PlayPage() {
   }, [session?.playMode]);
 
   const isHexFall = (state?.gameId ?? session?.gameId) === 'hex_fall';
+  const isBodySwap = (state?.gameId ?? session?.gameId) === 'body_swap';
 
   useEffect(() => {
     const online = matchBridge.online;
@@ -98,12 +100,12 @@ export default function PlayPage() {
   return (
     <div
       className={`relative flex min-h-full flex-col overflow-hidden ${
-        isHexFall ? 'px-2 py-2 sm:px-3 sm:py-3' : 'px-3 py-4'
+        isHexFall || isBodySwap ? 'px-2 py-2 sm:px-3 sm:py-3' : 'px-3 py-4'
       }`}
     >
       <ArcadeBackground intensity="soft" />
 
-      {!isHexFall && (
+      {!isHexFall && !isBodySwap && (
         <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
           <h2 className="mayhem-logo-text font-display text-2xl font-bold leading-none tracking-tight">
             MAYHEM
@@ -117,11 +119,12 @@ export default function PlayPage() {
       <div className="relative z-10 flex flex-1 items-center justify-center">
         <div
           className={`relative w-full overflow-hidden ${
-            isHexFall ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
+            isHexFall || isBodySwap ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
           }`}
         >
           <PhaserGame state={state} localPlayerIds={localIds} />
           {isHexFall && state && <HexFallHud state={state} />}
+          {isBodySwap && state && <BodySwapHud state={state} localPlayerIds={localIds} />}
         </div>
         {countdown !== null && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -133,7 +136,7 @@ export default function PlayPage() {
             </span>
           </div>
         )}
-        {roundBanner && !isHexFall && (
+        {roundBanner && !isHexFall && !isBodySwap && (
           <div className="pointer-events-none absolute left-0 right-0 top-4 z-30 flex justify-center">
             <span className="animate-panel-in rounded-xl border-[3.5px] border-black bg-mayhem-yellow px-4 py-2 font-display text-lg font-bold text-black shadow-chunky">
               {roundBanner}

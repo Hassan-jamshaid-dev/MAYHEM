@@ -1,9 +1,16 @@
 import Phaser from 'phaser';
 import {
+  HEX_LAYER_COUNT,
+  HEX_RADIUS,
   HIDEOUT_CELL,
   type GameStateSnapshot,
 } from '@mayhem/shared';
+import {
+  HexFallWorld,
+  type FallingHexAnim,
+} from '../render/HexFallWorld';
 import { Sfx } from '../sfx';
+import { BodySwapWorld } from '../render/BodySwapWorld';
 
 type Vec = { x: number; y: number };
 
@@ -21,6 +28,13 @@ type InterpPlayer = {
   squash: number;
   hitFlash: number;
   trail: Vec[];
+  layer: number;
+  /** Visual layer for smooth drop between rungs. */
+  renderLayer: number;
+  hp: number;
+  maxHp: number;
+  angle: number;
+  trueColor?: string;
 };
 
 /**
@@ -55,16 +69,13 @@ export class MayhemGameScene extends Phaser.Scene {
   private timeAcc = 0;
   private bgDecor: Array<{ x: number; y: number; r: number; c: number; a: number }> = [];
   /** Visual-only falling hex debris after a tile collapses. */
-  private fallingAnims: Array<{
-    x: number;
-    y: number;
-    color: number;
-    life: number;
-    vy: number;
-    rot: number;
-    size: number;
-  }> = [];
+  private fallingAnims: FallingHexAnim[] = [];
   private knownSolid = new Set<string>();
+  private lastPlayerLayer = new Map<string, number>();
+  private lastShufflesDone = 0;
+  private lastHp = new Map<string, number>();
+  private shuffleBanner = 0;
+  private bodySwapWorld = new BodySwapWorld();
 
   constructor() {
     super('MayhemGame');
@@ -112,6 +123,11 @@ export class MayhemGameScene extends Phaser.Scene {
       this.lastAlive.clear();
       this.lastFalling.clear();
       this.lastScores.clear();
+      this.lastPlayerLayer.clear();
+      this.lastHp.clear();
+      this.lastShufflesDone = 0;
+      this.shuffleBanner = 0;
+      this.bodySwapWorld.reset();
       this.rebuildDecor();
       this.cameras.main.setBackgroundColor(this.skyFor(state.gameId));
     }
@@ -119,7 +135,42 @@ export class MayhemGameScene extends Phaser.Scene {
     this.state = state;
     this.localIds = new Set(localPlayerIds);
 
+    if (state.gameId === 'body_swap') {
+      const shufflesDone = (state.entities.shufflesDone as number) || 0;
+      const flash = (state.entities.shuffleFlash as number) || 0;
+      if (shufflesDone > this.lastShufflesDone) {
+        this.shuffleBanner = Math.max(this.shuffleBanner, 1.6);
+        this.shake = Math.max(this.shake, 0.42);
+        Sfx.pop();
+        this.bodySwapWorld.onShuffle(
+          state.players.map((p) => ({
+            id: p.id,
+            displayName: p.displayName,
+            color: p.color,
+            trueColor: p.trueColor,
+            alive: p.alive,
+            render: { x: p.x, y: p.y },
+            prev: { x: p.x, y: p.y },
+            target: { x: p.x, y: p.y },
+            squash: 1,
+            hitFlash: 0,
+            trail: [],
+            hp: p.hp ?? 100,
+            maxHp: p.maxHp ?? 100,
+            angle: p.angle ?? 0,
+            cooldown: p.cooldown,
+          }))
+        );
+        for (const p of state.players) {
+          this.burst(p.x, p.y, Phaser.Display.Color.HexStringToColor(p.color).color, 18);
+        }
+      }
+      this.lastShufflesDone = shufflesDone;
+      if (flash > 0) this.shuffleBanner = Math.max(this.shuffleBanner, flash);
+    }
+
     for (const p of state.players) {
+      const layer = p.layer ?? 0;
       let ip = this.players.get(p.id);
       if (!ip) {
         ip = {
@@ -136,8 +187,16 @@ export class MayhemGameScene extends Phaser.Scene {
           squash: 1,
           hitFlash: 0,
           trail: [],
+          layer,
+          renderLayer: layer,
+          hp: p.hp ?? 100,
+          maxHp: p.maxHp ?? 100,
+          angle: p.angle ?? 0,
+          trueColor: p.trueColor,
         };
         this.players.set(p.id, ip);
+        this.lastPlayerLayer.set(p.id, layer);
+        this.lastHp.set(p.id, ip.hp);
       } else {
         const dx = p.x - ip.target.x;
         const dy = p.y - ip.target.y;
@@ -155,15 +214,42 @@ export class MayhemGameScene extends Phaser.Scene {
         ip.prev = { ...ip.target };
         ip.target = { x: p.x, y: p.y };
         ip.displayName = p.displayName;
+        // Outer color may shuffle — flash when painted look changes.
+        if (state.gameId === 'body_swap' && ip.color !== p.color) {
+          ip.hitFlash = 0.35;
+          ip.squash = 1.22;
+        }
         ip.color = p.color;
         ip.role = p.role;
         ip.cooldown = p.cooldown;
-        if (p.score > (this.lastScores.get(p.id) || 0) && state.gameId === 'body_swap') {
-          this.burst(p.x, p.y, 0xffd200, 14);
-          Sfx.collect();
+        ip.angle = p.angle ?? ip.angle;
+        ip.trueColor = p.trueColor;
+        ip.maxHp = p.maxHp ?? ip.maxHp;
+        const hp = p.hp ?? ip.hp;
+        if (state.gameId === 'body_swap') {
+          const prevHp = this.lastHp.get(p.id) ?? hp;
+          if (hp < prevHp - 0.5 && p.alive) {
+            ip.hitFlash = 0.28;
+            this.shake = Math.max(this.shake, 0.12);
+            this.bodySwapWorld.onHpLoss(p.x, p.y, prevHp - hp);
+            this.burst(p.x, p.y, 0xff3b3b, 6);
+            if (Math.random() < 0.35) Sfx.hit();
+          }
+          this.lastHp.set(p.id, hp);
         }
+        ip.hp = hp;
         this.lastScores.set(p.id, p.score);
         ip.score = p.score;
+
+        const prevLayer = this.lastPlayerLayer.get(p.id) ?? ip.layer;
+        if (state.gameId === 'hex_fall' && layer > prevLayer) {
+          ip.squash = 1.28;
+          this.shake = Math.max(this.shake, 0.18);
+          this.burst(p.x, p.y, 0xffe86a, 12);
+          Sfx.pop();
+        }
+        ip.layer = layer;
+        this.lastPlayerLayer.set(p.id, layer);
 
         if (this.lastAlive.get(p.id) && !p.alive) {
           this.burst(ip.render.x, ip.render.y, 0xff3b3b, 16);
@@ -184,6 +270,7 @@ export class MayhemGameScene extends Phaser.Scene {
           fallingAt: number | null;
           x: number;
           y: number;
+          layer?: number;
         }>) || [];
       for (const t of tiles) {
         if (t.solid) this.knownSolid.add(t.key);
@@ -193,22 +280,16 @@ export class MayhemGameScene extends Phaser.Scene {
           Sfx.pop();
         }
         if (!t.solid && (this.lastFalling.has(t.key) || this.knownSolid.has(t.key))) {
-          const col = this.hexTilePalette(t.key);
+          const col = HexFallWorld.palette(t.key);
           this.burst(t.x, t.y, 0xb24bff, 16);
           this.burst(t.x, t.y, 0xff8c00, 10);
           this.burst(t.x, t.y, col, 8);
-          this.fallingAnims.push({
-            x: t.x,
-            y: t.y,
-            color: col,
-            life: 0.85,
-            vy: 40,
-            rot: (Math.random() - 0.5) * 2,
-            size: 40,
-          });
+          this.fallingAnims.push(
+            HexFallWorld.createFalling(t.x, t.y, t.layer ?? 0, col, 34)
+          );
           this.lastFalling.delete(t.key);
           this.knownSolid.delete(t.key);
-          this.shake = Math.max(this.shake, 0.16);
+          this.shake = Math.max(this.shake, 0.18);
         }
       }
     }
@@ -229,11 +310,13 @@ export class MayhemGameScene extends Phaser.Scene {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
       ip.render.x += (ip.target.x - ip.render.x) * Math.min(1, k * 14);
       ip.render.y += (ip.target.y - ip.render.y) * Math.min(1, k * 14);
+      ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
       ip.squash += (1 - ip.squash) * Math.min(1, dt * 8);
       if (ip.hitFlash > 0) ip.hitFlash = Math.max(0, ip.hitFlash - dt);
       if (ip.alive) {
         ip.trail.push({ x: ip.render.x, y: ip.render.y });
-        if (ip.trail.length > 8) ip.trail.shift();
+        const maxTrail = this.state?.gameId === 'body_swap' ? 12 : 8;
+        if (ip.trail.length > maxTrail) ip.trail.shift();
       }
     }
 
@@ -247,14 +330,9 @@ export class MayhemGameScene extends Phaser.Scene {
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    // falling hex anims
-    for (let i = this.fallingAnims.length - 1; i >= 0; i--) {
-      const f = this.fallingAnims[i];
-      f.life -= dt;
-      f.vy += 520 * dt;
-      f.y += f.vy * dt;
-      f.rot += dt * 3;
-      if (f.life <= 0) this.fallingAnims.splice(i, 1);
+    // falling hex debris (rotation + shards)
+    if (this.state.gameId === 'hex_fall') {
+      HexFallWorld.tickFalling(this.fallingAnims, dt);
     }
 
     if (this.shake > 0) {
@@ -290,7 +368,10 @@ export class MayhemGameScene extends Phaser.Scene {
     }
 
     this.drawParticles(cx, cy);
-    if (this.state.gameId === 'hex_fall') {
+    if (this.shuffleBanner > 0) {
+      this.shuffleBanner = Math.max(0, this.shuffleBanner - dt);
+    }
+    if (this.state.gameId === 'hex_fall' || this.state.gameId === 'body_swap') {
       this.hud.setText('');
       this.hud.setVisible(false);
     } else {
@@ -319,7 +400,11 @@ export class MayhemGameScene extends Phaser.Scene {
   private drawSky(w: number, h: number) {
     const g = this.bg;
     if (this.state!.gameId === 'hex_fall') {
-      this.drawHexFallSky(w, h);
+      HexFallWorld.drawSky(g, w, h, this.timeAcc);
+      return;
+    }
+    // Body Swap draws its own theatrical backdrop inside BodySwapWorld.
+    if (this.state!.gameId === 'body_swap') {
       return;
     }
     const top = Phaser.Display.Color.HexStringToColor(this.skyFor(this.state!.gameId));
@@ -330,107 +415,6 @@ export class MayhemGameScene extends Phaser.Scene {
       g.fillStyle(d.c, d.a);
       g.fillCircle(d.x * w + Math.sin(this.timeAcc + d.x * 8) * 6, d.y * h, d.r);
     }
-  }
-
-  /** Bright layered parallax sky-kingdom backdrop for Hex Fall. */
-  private drawHexFallSky(w: number, h: number) {
-    const g = this.bg;
-    // deep → bright sky bands
-    g.fillStyle(0x8ad8ff, 1);
-    g.fillRect(0, 0, w, h * 0.28);
-    g.fillStyle(0x6ecfff, 1);
-    g.fillRect(0, h * 0.28, w, h * 0.28);
-    g.fillStyle(0x56c0f8, 1);
-    g.fillRect(0, h * 0.56, w, h * 0.24);
-    g.fillStyle(0x4ab0ef, 1);
-    g.fillRect(0, h * 0.8, w, h * 0.2);
-
-    // soft sun glow
-    g.fillStyle(0xfff4c0, 0.22);
-    g.fillCircle(w * 0.72, h * 0.12, 70);
-    g.fillStyle(0xffe86a, 0.12);
-    g.fillCircle(w * 0.72, h * 0.12, 120);
-
-    // far cloud layer (slow parallax)
-    const far = [
-      { x: 0.08, y: 0.1, s: 1.25 },
-      { x: 0.34, y: 0.06, s: 0.95 },
-      { x: 0.58, y: 0.12, s: 1.15 },
-      { x: 0.84, y: 0.08, s: 1.0 },
-    ];
-    for (const c of far) {
-      const cx = ((c.x * w + this.timeAcc * 6) % (w + 120)) - 60;
-      this.drawFluffyCloud(cx, c.y * h, c.s, 0.55);
-    }
-
-    // mid cloud layer
-    const mid = [
-      { x: 0.18, y: 0.22, s: 0.85 },
-      { x: 0.48, y: 0.18, s: 1.05 },
-      { x: 0.78, y: 0.24, s: 0.9 },
-      { x: 0.05, y: 0.32, s: 0.7 },
-      { x: 0.92, y: 0.3, s: 0.75 },
-    ];
-    for (const c of mid) {
-      const cx = c.x * w + Math.sin(this.timeAcc * 0.35 + c.x * 7) * 14;
-      this.drawFluffyCloud(cx, c.y * h, c.s, 0.88);
-    }
-
-    // distant floating islands (parallax bob)
-    const bob = Math.sin(this.timeAcc * 0.7) * 4;
-    this.drawFloatingIsland(w * 0.12, h * 0.4 + bob, 0.85);
-    this.drawFloatingIsland(w * 0.9, h * 0.36 - bob * 0.6, 1.0);
-    this.drawFloatingIsland(w * 0.74, h * 0.52 + bob * 0.4, 0.62);
-    this.drawFloatingIsland(w * 0.28, h * 0.56 - bob * 0.3, 0.5);
-
-    // near soft haze
-    g.fillStyle(0xffffff, 0.08);
-    g.fillEllipse(w * 0.5, h * 0.92, w * 0.7, h * 0.18);
-  }
-
-  private drawFluffyCloud(cx: number, cy: number, s: number, alpha: number) {
-    const g = this.bg;
-    g.fillStyle(0xffffff, alpha);
-    g.fillCircle(cx, cy, 16 * s);
-    g.fillCircle(cx + 20 * s, cy + 2, 22 * s);
-    g.fillCircle(cx + 42 * s, cy, 15 * s);
-    g.fillCircle(cx + 12 * s, cy - 11 * s, 14 * s);
-    g.fillCircle(cx + 30 * s, cy - 8 * s, 12 * s);
-    // soft underside
-    g.fillStyle(0xd8eefc, alpha * 0.35);
-    g.fillEllipse(cx + 20 * s, cy + 10 * s, 38 * s, 8 * s);
-  }
-
-  private drawFloatingIsland(x: number, y: number, scale: number) {
-    const g = this.bg;
-    const s = scale;
-    // hanging rock roots
-    g.fillStyle(0x7a6248, 0.75);
-    g.fillTriangle(x - 10 * s, y + 6 * s, x - 4 * s, y + 38 * s, x + 6 * s, y + 8 * s);
-    g.fillTriangle(x + 8 * s, y + 8 * s, x + 14 * s, y + 32 * s, x + 20 * s, y + 6 * s);
-    // rock mass
-    g.fillStyle(0x8b7355, 0.9);
-    g.fillEllipse(x, y + 10 * s, 62 * s, 20 * s);
-    g.fillStyle(0xa88868, 0.95);
-    g.fillEllipse(x, y + 2 * s, 56 * s, 18 * s);
-    // grass top
-    g.fillStyle(0x3ddc78, 1);
-    g.fillEllipse(x, y - 6 * s, 54 * s, 14 * s);
-    g.fillStyle(0x5aee94, 0.7);
-    g.fillEllipse(x - 6 * s, y - 10 * s, 28 * s, 7 * s);
-    // trees
-    g.fillStyle(0x2a9c4a, 1);
-    g.fillTriangle(x - 18 * s, y - 8 * s, x - 10 * s, y - 34 * s, x - 2 * s, y - 8 * s);
-    g.fillTriangle(x + 2 * s, y - 6 * s, x + 10 * s, y - 30 * s, x + 18 * s, y - 6 * s);
-    g.fillStyle(0x1e7a38, 1);
-    g.fillTriangle(x - 8 * s, y - 8 * s, x - 2 * s, y - 26 * s, x + 4 * s, y - 8 * s);
-    // stone pillar
-    g.fillStyle(0xb8a090, 1);
-    g.fillRoundedRect(x + 16 * s, y - 28 * s, 10 * s, 28 * s, 3);
-    g.fillStyle(0xd4c4b0, 1);
-    g.fillRoundedRect(x + 13 * s, y - 32 * s, 16 * s, 7 * s, 3);
-    g.lineStyle(2, 0x111111, 0.35);
-    g.strokeRoundedRect(x + 16 * s, y - 28 * s, 10 * s, 28 * s, 3);
   }
 
   private burst(x: number, y: number, color: number, n: number) {
@@ -554,15 +538,18 @@ export class MayhemGameScene extends Phaser.Scene {
   }
 
   private ensureLabel(id: string, name: string, x: number, y: number) {
+    const arcade = this.state?.gameId === 'body_swap' || this.state?.gameId === 'hex_fall';
     let t = this.labels.get(id);
     if (!t) {
       t = this.add
         .text(x, y, name, {
-          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontFamily: arcade
+            ? '"Luckiest Guy", Fredoka, Nunito, sans-serif'
+            : 'Fredoka, Nunito, sans-serif',
           fontSize: '13px',
           color: '#ffffff',
           stroke: '#111111',
-          strokeThickness: 4,
+          strokeThickness: arcade ? 5 : 4,
           fontStyle: 'bold',
         })
         .setOrigin(0.5)
@@ -572,6 +559,11 @@ export class MayhemGameScene extends Phaser.Scene {
     t.setText(name);
     t.setPosition(x, y);
     t.setVisible(true);
+    if (id !== '__shuffle__') {
+      t.setFontSize(arcade ? 14 : 13);
+      t.setAlpha(1);
+      t.setDepth(15);
+    }
   }
 
   private hideUnusedLabels(active: Set<string>) {
@@ -580,115 +572,11 @@ export class MayhemGameScene extends Phaser.Scene {
     }
   }
 
-  private drawHex(
-    x: number,
-    y: number,
-    size: number,
-    color: number,
-    alpha: number,
-    pop = 0,
-    glow = 0,
-    withPillar = false
-  ) {
-    const g = this.graphics;
-    const s = size * (1 + pop * 0.1);
-    const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i < 6; i++) {
-      const angle = (Math.PI / 180) * (60 * i - 30);
-      pts.push({ x: x + s * Math.cos(angle), y: y + s * Math.sin(angle) });
-    }
-
-    // stone support pillar into the clouds
-    if (withPillar && alpha > 0.5) {
-      g.fillStyle(0x9a8874, 0.55 * alpha);
-      g.fillRect(x - 5, y + s * 0.55, 10, 55);
-      g.fillStyle(0xb8a898, 0.4 * alpha);
-      g.fillRect(x - 3, y + s * 0.55, 4, 55);
-    }
-
-    // deep shadow slab
-    g.fillStyle(0x000000, alpha * 0.28);
-    g.beginPath();
-    g.moveTo(pts[0].x + 2, pts[0].y + 12);
-    for (let i = 1; i < 6; i++) g.lineTo(pts[i].x + 2, pts[i].y + 12);
-    g.closePath();
-    g.fillPath();
-
-    // thick beveled underside
-    const dark = Phaser.Display.Color.IntegerToColor(color);
-    dark.darken(42);
-    g.fillStyle(dark.color, alpha);
-    g.beginPath();
-    g.moveTo(pts[0].x, pts[0].y + 9);
-    for (let i = 1; i < 6; i++) g.lineTo(pts[i].x, pts[i].y + 9);
-    g.closePath();
-    g.fillPath();
-
-    // mid bevel / rim light strip
-    const mid = Phaser.Display.Color.IntegerToColor(color);
-    mid.darken(18);
-    g.fillStyle(mid.color, alpha);
-    g.beginPath();
-    g.moveTo(pts[0].x, pts[0].y + 4);
-    for (let i = 1; i < 6; i++) g.lineTo(pts[i].x, pts[i].y + 4);
-    g.closePath();
-    g.fillPath();
-
-    // face
-    g.fillStyle(color, alpha);
-    g.lineStyle(3.8, 0x111111, alpha);
-    g.beginPath();
-    g.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < 6; i++) g.lineTo(pts[i].x, pts[i].y);
-    g.closePath();
-    g.fillPath();
-    g.strokePath();
-
-    // bright rim light on upper edges
-    if (alpha > 0.45) {
-      const bright = Phaser.Display.Color.IntegerToColor(color);
-      bright.lighten(28);
-      g.lineStyle(2.4, bright.color, 0.55 * alpha);
-      g.beginPath();
-      g.moveTo(pts[5].x, pts[5].y);
-      g.lineTo(pts[0].x, pts[0].y);
-      g.lineTo(pts[1].x, pts[1].y);
-      g.strokePath();
-    }
-
-    // glowing edge when warning
-    if (glow > 0 && alpha > 0.3) {
-      g.lineStyle(5, 0xffe86a, glow * alpha);
-      g.beginPath();
-      g.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < 6; i++) g.lineTo(pts[i].x, pts[i].y);
-      g.closePath();
-      g.strokePath();
-      g.fillStyle(0xffe86a, 0.12 * glow * alpha);
-      g.beginPath();
-      g.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < 6; i++) g.lineTo(pts[i].x, pts[i].y);
-      g.closePath();
-      g.fillPath();
-    }
-
-    // glossy dual sheen
-    if (alpha > 0.4) {
-      g.fillStyle(0xffffff, 0.32 * alpha);
-      g.fillEllipse(x - s * 0.14, y - s * 0.28, s * 0.58, s * 0.26);
-      g.fillStyle(0xffffff, 0.14 * alpha);
-      g.fillCircle(x + s * 0.22, y + s * 0.12, s * 0.15);
-    }
-  }
-
-  private hexTilePalette(key: string): number {
-    let h = 0;
-    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
-    const palette = [0x9b4dff, 0xffd200, 0x00aeff, 0xb24bff, 0xffe86a, 0x3dbfff];
-    return palette[Math.abs(h) % palette.length];
-  }
-
   private drawHexFall(cx: number, cy: number) {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const layerCount = (this.state!.entities.layerCount as number) || HEX_LAYER_COUNT;
+    const hexRadius = (this.state!.entities.hexRadius as number) || HEX_RADIUS;
     const tiles =
       (this.state!.entities.tiles as Array<{
         x: number;
@@ -696,169 +584,59 @@ export class MayhemGameScene extends Phaser.Scene {
         solid: boolean;
         fallingAt: number | null;
         key: string;
+        layer?: number;
       }>) || [];
 
-    // arena architecture behind / around the grid
-    this.drawHexFallArena(cx, cy);
-
-    // sort tiles back-to-front for depth
-    const sorted = [...tiles].filter((t) => t.solid).sort((a, b) => a.y - b.y);
-
-    for (const t of sorted) {
-      const warn = !!t.fallingAt;
-      const drop = warn ? Math.sin(this.timeAcc * 24) * 3.2 : 0;
-      const x = cx + t.x;
-      const y = cy + t.y + drop;
-      const base = this.hexTilePalette(t.key);
-      const color = warn ? 0xff8c00 : base;
-      const pulse = warn ? 0.6 + Math.sin(this.timeAcc * 16) * 0.35 : 0;
-      const alpha = warn ? 0.76 + Math.sin(this.timeAcc * 14) * 0.2 : 1;
-      const pop = warn ? Math.sin(this.timeAcc * 18) * 0.5 + 0.5 : 0;
-      this.drawHex(x, y, 40, color, alpha, pop, pulse, true);
+    // Underfoot warn: brighten tiles players are standing on
+    const occupiedKeys = new Set<string>();
+    const supportR = 38 * 0.9;
+    for (const ip of this.players.values()) {
+      if (!ip.alive) continue;
+      const layer = Math.round(ip.renderLayer);
+      let best: (typeof tiles)[number] | null = null;
+      let bestD = supportR * supportR;
+      for (const t of tiles) {
+        if (!t.solid || (t.layer ?? 0) !== layer) continue;
+        const dx = t.x - ip.render.x;
+        const dy = t.y - ip.render.y;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          bestD = d;
+          best = t;
+        }
+      }
+      if (best) occupiedKeys.add(best.key);
     }
 
-    // collapsing hex debris
-    for (const f of this.fallingAnims) {
-      const a = Math.max(0, f.life / 0.85);
-      this.drawHex(cx + f.x, cy + f.y, f.size * (0.7 + a * 0.3), f.color, a * 0.9, 0, 0, false);
-    }
+    HexFallWorld.draw({
+      bg: this.bg,
+      g: this.graphics,
+      fx: this.fx,
+      cx,
+      cy,
+      w,
+      h,
+      time: this.timeAcc,
+      layerCount,
+      hexRadius,
+      tiles,
+      falling: this.fallingAnims,
+      occupiedKeys,
+    });
 
+    // Stick characters + labels (projected); trails/swoosh via HexFallWorld
     const active = new Set<string>();
-    // draw players sorted by y for correct overlap
-    const living = [...this.players.values()].filter((p) => p.alive).sort((a, b) => a.render.y - b.render.y);
+    const living = [...this.players.values()]
+      .filter((ip) => ip.alive)
+      .sort((a, b) => b.renderLayer - a.renderLayer || a.render.y - b.render.y);
     for (const ip of living) {
-      const x = cx + ip.render.x;
-      const y = cy + ip.render.y;
-      this.drawMotionSwoosh(ip, cx, cy);
-      this.drawTrails(ip, cx, cy);
-      this.drawStick(x, y, ip.color, 16, this.localIds.has(ip.id), ip.squash, ip.hitFlash);
-      this.ensureLabel(ip.id, ip.displayName, x, y - 44);
+      const p = HexFallWorld.project(cx, cy, ip.render.x, ip.render.y, ip.renderLayer, hexRadius, layerCount);
+      HexFallWorld.drawPlayerMotion(this.fx, ip, cx, cy, hexRadius, layerCount);
+      this.drawStick(p.x, p.y, ip.color, 15 * p.scale, this.localIds.has(ip.id), ip.squash, ip.hitFlash);
+      this.ensureLabel(ip.id, ip.displayName, p.x, p.y - 40 * p.scale);
       active.add(ip.id);
     }
     this.hideUnusedLabels(active);
-  }
-
-  /** Stone pillars, yellow/purple railing, crown banners, arch + floating crown. */
-  private drawHexFallArena(cx: number, cy: number) {
-    const g = this.graphics;
-    const ox = cx;
-    const oy = cy;
-
-    // soft void under the platform
-    g.fillStyle(0x3a9ad8, 0.25);
-    g.fillCircle(ox, oy + 30, 230);
-    g.fillStyle(0xffffff, 0.08);
-    g.fillEllipse(ox, oy + 40, 280, 90);
-
-    // rear stone arch (chunky)
-    g.fillStyle(0x5a3a78, 1);
-    g.fillRoundedRect(ox - 78, oy - 218, 42, 145, 10);
-    g.fillRoundedRect(ox + 36, oy - 218, 42, 145, 10);
-    g.fillStyle(0x7a54a0, 1);
-    g.fillRoundedRect(ox - 74, oy - 214, 16, 130, 6);
-    g.fillRoundedRect(ox + 56, oy - 214, 16, 130, 6);
-
-    // arch lintel
-    g.fillStyle(0x8e2de2, 1);
-    g.lineStyle(4, 0x111111, 1);
-    g.fillRoundedRect(ox - 88, oy - 242, 176, 42, 16);
-    g.strokeRoundedRect(ox - 88, oy - 242, 176, 42, 16);
-    g.fillStyle(0xffffff, 0.22);
-    g.fillRoundedRect(ox - 78, oy - 236, 156, 12, 8);
-    g.fillStyle(0x5a2a8a, 1);
-    g.fillRoundedRect(ox - 54, oy - 218, 108, 16, 6);
-
-    // floating golden crown above arch
-    const bob = Math.sin(this.timeAcc * 2.2) * 6;
-    g.fillStyle(0xffe86a, 0.2);
-    g.fillCircle(ox, oy - 272 + bob, 42);
-    this.drawGoldCrown(ox, oy - 268 + bob, 1.35);
-
-    // side pillars + purple crown banners
-    const pillars = [
-      { x: ox - 250, y: oy - 30 },
-      { x: ox + 250, y: oy - 30 },
-      { x: ox - 210, y: oy + 130 },
-      { x: ox + 210, y: oy + 130 },
-    ];
-    for (const p of pillars) {
-      // pillar shaft
-      g.fillStyle(0x8a7864, 1);
-      g.lineStyle(3, 0x111111, 1);
-      g.fillRoundedRect(p.x - 16, p.y - 100, 32, 150, 7);
-      g.strokeRoundedRect(p.x - 16, p.y - 100, 32, 150, 7);
-      g.fillStyle(0xc4b09a, 1);
-      g.fillRoundedRect(p.x - 12, p.y - 96, 10, 140, 4);
-      // capital
-      g.fillStyle(0xd4c4b0, 1);
-      g.fillRoundedRect(p.x - 24, p.y - 110, 48, 16, 5);
-      g.strokeRoundedRect(p.x - 24, p.y - 110, 48, 16, 5);
-      // purple banner with crown
-      g.fillStyle(0x8e2de2, 1);
-      g.fillRoundedRect(p.x - 2, p.y - 78, 26, 56, 5);
-      g.lineStyle(2.8, 0x111111, 1);
-      g.strokeRoundedRect(p.x - 2, p.y - 78, 26, 56, 5);
-      g.fillStyle(0x6b1fc0, 1);
-      g.fillTriangle(p.x - 2, p.y - 22, p.x + 11, p.y - 10, p.x + 24, p.y - 22);
-      g.fillStyle(0xffd200, 1);
-      g.fillTriangle(p.x + 11, p.y - 68, p.x + 5, p.y - 56, p.x + 17, p.y - 56);
-      g.fillRect(p.x + 6, p.y - 56, 10, 8);
-      g.fillStyle(0xff8c00, 1);
-      g.fillCircle(p.x + 11, p.y - 68, 2.4);
-    }
-
-    // chunky yellow outer rail + purple inner rail
-    g.lineStyle(14, 0x111111, 0.2);
-    g.strokeRoundedRect(ox - 262, oy - 172, 524, 354, 48);
-    g.lineStyle(11, 0xffd200, 1);
-    g.strokeRoundedRect(ox - 258, oy - 168, 516, 346, 46);
-    g.lineStyle(6, 0xffe86a, 0.55);
-    g.strokeRoundedRect(ox - 254, oy - 164, 508, 338, 44);
-    g.lineStyle(7, 0x8e2de2, 0.95);
-    g.strokeRoundedRect(ox - 246, oy - 156, 492, 322, 40);
-
-    // rail posts / rivets
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.15;
-      const px = ox + Math.cos(a) * 250;
-      const py = oy + Math.sin(a) * 160;
-      g.fillStyle(0x8e2de2, 1);
-      g.fillCircle(px, py, 8);
-      g.lineStyle(2.4, 0x111111, 1);
-      g.strokeCircle(px, py, 8);
-      g.fillStyle(0xffd200, 1);
-      g.fillCircle(px, py, 3.2);
-    }
-  }
-
-  private drawGoldCrown(x: number, y: number, scale = 1) {
-    const g = this.graphics;
-    const s = scale;
-    g.fillStyle(0xffd200, 1);
-    g.lineStyle(3, 0x111111, 1);
-    // crown body
-    const pts = [
-      { x: x - 22 * s, y: y + 10 * s },
-      { x: x - 16 * s, y: y - 8 * s },
-      { x: x - 6 * s, y: y + 2 * s },
-      { x: x, y: y - 14 * s },
-      { x: x + 6 * s, y: y + 2 * s },
-      { x: x + 16 * s, y: y - 8 * s },
-      { x: x + 22 * s, y: y + 10 * s },
-    ];
-    g.beginPath();
-    g.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-    g.closePath();
-    g.fillPath();
-    g.strokePath();
-    g.fillStyle(0xff8c00, 1);
-    g.fillCircle(x - 16 * s, y - 8 * s, 3.2 * s);
-    g.fillCircle(x, y - 14 * s, 3.5 * s);
-    g.fillCircle(x + 16 * s, y - 8 * s, 3.2 * s);
-    // glow
-    g.fillStyle(0xffe86a, 0.25);
-    g.fillCircle(x, y, 28 * s);
   }
 
   private drawMotionSwoosh(ip: InterpPlayer, ox: number, oy: number) {
@@ -1042,67 +820,39 @@ export class MayhemGameScene extends Phaser.Scene {
 
   private drawBodySwap(cx: number, cy: number) {
     const arena = this.state!.entities.arena as { w: number; h: number };
-    const ox = cx - arena.w / 2;
-    const oy = cy - arena.h / 2;
+    const swordRange = (this.state!.entities.swordRange as number) || 54;
+    const shufflesDone = (this.state!.entities.shufflesDone as number) || 0;
+    const shufflesTotal = (this.state!.entities.shufflesTotal as number) || 3;
+    const dt = Math.min(0.05, this.game.loop.delta / 1000);
 
-    // grassy cartoon arena
-    this.graphics.fillStyle(0x1f9a4a, 0.35);
-    this.graphics.fillRoundedRect(ox - 10, oy - 10, arena.w + 20, arena.h + 20, 22);
-    this.graphics.fillStyle(0x3ddc78, 0.55);
-    this.graphics.lineStyle(5, 0x111111, 1);
-    this.graphics.fillRoundedRect(ox, oy, arena.w, arena.h, 18);
-    this.graphics.strokeRoundedRect(ox, oy, arena.w, arena.h, 18);
+    this.bodySwapWorld.draw({
+      graphics: this.graphics,
+      fx: this.fx,
+      overlay: this.overlay,
+      bg: this.bg,
+      time: this.timeAcc,
+      dt,
+      cx,
+      cy,
+      arena,
+      swordRange,
+      players: [...this.players.values()],
+      localIds: this.localIds,
+      shuffleBanner: this.shuffleBanner,
+      shufflesDone,
+      shufflesTotal,
+      ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
+      hideUnusedLabels: (active) => this.hideUnusedLabels(active),
+      onScreenPunch: (amount) => {
+        this.shake = Math.max(this.shake, amount);
+      },
+      burst: (x, y, color, n) => this.burst(x, y, color, n),
+    });
 
-    // field stripes
-    for (let i = 1; i < 4; i++) {
-      const yy = oy + (arena.h / 4) * i;
-      this.graphics.lineStyle(2, 0xffffff, 0.2);
-      this.graphics.lineBetween(ox + 12, yy, ox + arena.w - 12, yy);
+    if (this.shuffleBanner > 0) {
+      const alpha = Math.min(1, this.shuffleBanner * 1.5);
+      this.bodySwapWorld.styleShuffleLabel(this.labels.get('__shuffle__'), alpha);
     }
-
-    const obj = this.state!.entities.objective as {
-      x: number;
-      y: number;
-      active: boolean;
-    };
-    if (obj?.active) {
-      const pulse = 1 + Math.sin(this.timeAcc * 8) * 0.12;
-      this.graphics.fillStyle(0xffd200, 0.35);
-      this.graphics.fillCircle(ox + obj.x, oy + obj.y, 28 * pulse);
-      this.graphics.fillStyle(0xffd200, 1);
-      this.graphics.lineStyle(3.5, 0x111111, 1);
-      this.graphics.fillCircle(ox + obj.x, oy + obj.y, 16 * pulse);
-      this.graphics.strokeCircle(ox + obj.x, oy + obj.y, 16 * pulse);
-      this.graphics.fillStyle(0xffffff, 0.85);
-      this.graphics.fillCircle(ox + obj.x - 4, oy + obj.y - 5, 4);
-      // sparkles
-      for (let i = 0; i < 5; i++) {
-        const a = this.timeAcc * 3 + i * 1.2;
-        this.fx.fillStyle(0xffe86a, 0.8);
-        this.fx.fillRect(
-          ox + obj.x + Math.cos(a) * 26 - 2,
-          oy + obj.y + Math.sin(a) * 26 - 2,
-          4,
-          4
-        );
-      }
-    }
-
-    const active = new Set<string>();
-    for (const ip of this.players.values()) {
-      const x = ox + ip.render.x;
-      const y = oy + ip.render.y;
-      this.drawTrails(ip, ox, oy);
-      // swap flash ring when ability recently used
-      if (ip.cooldown && ip.cooldown > 2.5) {
-        this.graphics.lineStyle(3, 0xffffff, 0.7);
-        this.graphics.strokeCircle(x, y, 26 + Math.sin(this.timeAcc * 20) * 4);
-      }
-      this.drawStick(x, y, ip.color, 14, this.localIds.has(ip.id), ip.squash, ip.hitFlash);
-      const cd = ip.cooldown && ip.cooldown > 0 ? ` ${ip.cooldown.toFixed(1)}s` : '';
-      this.ensureLabel(ip.id, `${ip.displayName} (${ip.score})${cd}`, x, y - 36);
-      active.add(ip.id);
-    }
-    this.hideUnusedLabels(active);
   }
 }
+

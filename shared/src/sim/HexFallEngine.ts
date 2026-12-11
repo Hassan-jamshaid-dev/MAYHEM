@@ -1,11 +1,16 @@
 import {
   HEX_FALL_DELAY_MS,
+  HEX_LAYER_COUNT,
+  HEX_LAYER_SPACING,
   HEX_MOVE_SPEED,
   HEX_PLAYER_RADIUS,
-  buildHexGrid,
+  HEX_RADIUS,
+  HEX_SUPPORT_RADIUS,
+  buildHexLayers,
   hexToPixel,
   pixelToHex,
   spawnPositions,
+  tileKey,
 } from '../games/hexFall';
 import type { GameStateSnapshot, PlayerInput, RoomPhase } from '../types';
 import { createEmptyInput } from '../messages';
@@ -16,6 +21,7 @@ interface TileState {
   key: string;
   q: number;
   r: number;
+  layer: number;
   solid: boolean;
   fallingAt: number | null;
 }
@@ -30,22 +36,32 @@ export class HexFallEngine implements GameEngine {
   private placeCounter = 0;
 
   init(players: SimPlayer[], seed: number, durationSec: number): void {
-    this.players = players.map((p) => ({ ...p, input: createEmptyInput(), alive: true, eliminated: false, score: 0, place: 0 }));
+    this.players = players.map((p) => ({
+      ...p,
+      input: createEmptyInput(),
+      alive: true,
+      eliminated: false,
+      score: 0,
+      place: 0,
+      layer: 0,
+    }));
     this.timeLeft = durationSec;
     this.elapsed = 0;
     this.finished = false;
     this.placeCounter = 0;
     this.tiles.clear();
-    const grid = buildHexGrid(seed);
+    const grid = buildHexLayers(seed);
     for (const t of grid) {
       this.tiles.set(t.key, { ...t, solid: true, fallingAt: null });
     }
-    const spawns = spawnPositions(this.players.length, grid);
+    const topTiles = grid.filter((t) => t.layer === 0);
+    const spawns = spawnPositions(this.players.length, topTiles);
     this.players.forEach((p, i) => {
       p.x = spawns[i].x;
       p.y = spawns[i].y;
       p.vx = 0;
       p.vy = 0;
+      p.layer = 0;
     });
   }
 
@@ -79,22 +95,23 @@ export class HexFallEngine implements GameEngine {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
+      const layer = p.layer ?? 0;
       const { q, r } = pixelToHex(p.x, p.y);
-      const key = `${q},${r}`;
+      const key = tileKey(layer, q, r);
       const tile = this.tiles.get(key);
       if (!tile || !tile.solid) {
-        // check if any solid tile within radius
+        // check if any solid tile on this layer within support radius
         let supported = false;
         for (const t of this.tiles.values()) {
-          if (!t.solid) continue;
+          if (!t.solid || t.layer !== layer) continue;
           const c = hexToPixel(t.q, t.r);
-          if (Math.hypot(c.x - p.x, c.y - p.y) < 42) {
+          if (Math.hypot(c.x - p.x, c.y - p.y) < HEX_SUPPORT_RADIUS) {
             supported = true;
             if (!t.fallingAt) t.fallingAt = now + HEX_FALL_DELAY_MS;
             break;
           }
         }
-        if (!supported) this.eliminate(p);
+        if (!supported) this.dropOrEliminate(p);
       } else if (!tile.fallingAt) {
         tile.fallingAt = now + HEX_FALL_DELAY_MS;
       }
@@ -112,6 +129,19 @@ export class HexFallEngine implements GameEngine {
     if (alive.length === 0 || lastStanding || this.timeLeft <= 0) {
       this.finish();
     }
+  }
+
+  /** Drop one rung; eliminate only if already on the bottom layer. */
+  private dropOrEliminate(p: SimPlayer) {
+    const layer = p.layer ?? 0;
+    if (layer < HEX_LAYER_COUNT - 1) {
+      p.layer = layer + 1;
+      // soft land: kill horizontal carry a bit so drops feel readable
+      p.vx *= 0.35;
+      p.vy *= 0.35;
+      return;
+    }
+    this.eliminate(p);
   }
 
   private eliminate(p: SimPlayer) {
@@ -165,12 +195,16 @@ export class HexFallEngine implements GameEngine {
           key: t.key,
           q: t.q,
           r: t.r,
+          layer: t.layer,
           solid: t.solid,
           fallingAt: t.fallingAt,
           x: hexToPixel(t.q, t.r).x,
           y: hexToPixel(t.q, t.r).y,
         })),
         playerRadius: HEX_PLAYER_RADIUS,
+        layerCount: HEX_LAYER_COUNT,
+        layerSpacing: HEX_LAYER_SPACING,
+        hexRadius: HEX_RADIUS,
       },
     };
   }

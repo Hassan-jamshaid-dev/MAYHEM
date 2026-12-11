@@ -29,7 +29,7 @@ export const GAME_META: Record<
   hex_fall: {
     name: 'HEX FALL',
     shortName: 'Hex Fall',
-    description: 'Hex tiles vanish after you step. Last standing wins!',
+    description: 'Sky-kingdom hex stack — survive 4 rungs of vanishing tiles. Last standing wins!',
     color: '#8C32FF',
   },
   bumper_brawl: {
@@ -47,7 +47,7 @@ export const GAME_META: Record<
   body_swap: {
     name: 'BODY SWAP',
     shortName: 'Body Swap',
-    description: 'Swap places on cooldown. Race for the objectives!',
+    description: 'Lanky sword duels, tick damage, swaps! Paint shuffles 3× — trust no one!',
     color: '#FFD200',
   },
 };
@@ -60,6 +60,17 @@ export const HIDEOUT_PING_INTERVAL_SEC = 8;
 
 export const BODY_SWAP_COOLDOWN_SEC = 6;
 export const BODY_SWAP_DURATION_SEC = 90;
+/** Max HP per fighter. */
+export const BODY_SWAP_MAX_HP = 100;
+/** Continuous clash DoT while within sword range (HP / sec, server-authoritative). */
+export const BODY_SWAP_DAMAGE_PER_SEC = 18;
+/** Distance at which sword arcs overlap and tick damage applies. */
+export const BODY_SWAP_SWORD_RANGE = 54;
+/**
+ * Exactly 3 outer-color redistributions per match, at these fractions of match duration elapsed.
+ * True/inner identity color never changes — only the painted outer look swaps.
+ */
+export const BODY_SWAP_SHUFFLE_AT_FRAC = [0.22, 0.48, 0.74] as const;
 
 export const HEX_FALL_DURATION_SEC = 90;
 export const BUMPER_DURATION_SEC = 90;

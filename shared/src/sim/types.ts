@@ -10,6 +10,7 @@ export interface SimPlayer {
   id: string;
   guestId: string;
   displayName: string;
+  /** Outer / painted color (Body Swap shuffles this). */
   color: string;
   skin: string;
   trail: string;
@@ -25,6 +26,13 @@ export interface SimPlayer {
   score: number;
   place: number;
   input: PlayerInput;
+  /** Hex Fall: 0 = top rung … higher = lower platform. */
+  layer?: number;
+  /** Body Swap combat HP. */
+  hp?: number;
+  maxHp?: number;
+  /** Body Swap fixed true/inner identity — never shuffled. */
+  trueColor?: string;
 }
 
 export interface GameEngine {
@@ -55,5 +63,9 @@ export function toPlayerSnapshot(p: SimPlayer): PlayerStateSnapshot {
     skin: p.skin,
     trail: p.trail,
     score: p.score,
+    layer: p.layer,
+    hp: p.hp,
+    maxHp: p.maxHp,
+    trueColor: p.trueColor,
   };
 }

@@ -6,10 +6,10 @@ Party mini-game mayhem for 2–4 players. Guest profiles only (no login). Online
 
 ## Games
 
-1. **HEX FALL** — tiles vanish after you step; last standing wins  
+1. **HEX FALL** — 4 stacked sky-kingdom hex rungs; tiles warn then drop; last standing wins  
 2. **BUMPER BRAWL** — slippery Matter.js bumper cars; knock rivals off  
 3. **HIDEOUT** — maze hunt; runners get a head start; seeker has wider vision + pings  
-4. **BODY SWAP** — timed position swaps; race for objectives  
+4. **BODY SWAP** — articulated lanky sword fighters, HP tick clashes, position swaps; outer paint shuffles 3× (true ID stays fixed; last standing / highest HP wins)  
 
 Modes: **Quick Match** (one game) · **Tournament** (3 or 5 rounds) · **Shop** cosmetics · **Daily Challenge**
 

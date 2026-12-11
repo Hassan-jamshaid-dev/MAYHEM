@@ -1,11 +1,21 @@
 import type { Vec2 } from '../types';
 
-export const HEX_SIZE = 48;
-export const HEX_ROWS = 7;
-export const HEX_COLS = 7;
-export const HEX_FALL_DELAY_MS = 800;
+/** Flat-top hex size in world units (center → vertex). */
+export const HEX_SIZE = 38;
+/** Axial radius of the playable hexagon (cols/rows = 2R+1). Was 3 (7×7). */
+export const HEX_RADIUS = 5;
+export const HEX_ROWS = HEX_RADIUS * 2 + 1;
+export const HEX_COLS = HEX_RADIUS * 2 + 1;
+/** Time from step → tile vanishes. Longer so tiles feel fair, not sluggish. */
+export const HEX_FALL_DELAY_MS = 1500;
+/** Stacked platform count (top → bottom). */
+export const HEX_LAYER_COUNT = 4;
+/** Vertical world gap between layer centers (sim is 2D; client maps this to foreshortening). */
+export const HEX_LAYER_SPACING = 70;
 export const HEX_PLAYER_RADIUS = 14;
 export const HEX_MOVE_SPEED = 180;
+/** How close a player must be to a tile center to count as supported. */
+export const HEX_SUPPORT_RADIUS = HEX_SIZE * 0.9;
 
 /** Flat-top hex axial layout helpers */
 export function hexToPixel(q: number, r: number, size = HEX_SIZE): Vec2 {
@@ -33,19 +43,35 @@ function hexRound(q: number, r: number): { q: number; r: number } {
   return { q: rq, r: rr };
 }
 
-export function buildHexGrid(seed: number): Array<{ q: number; r: number; key: string }> {
-  const tiles: Array<{ q: number; r: number; key: string }> = [];
-  const half = Math.floor(HEX_COLS / 2);
+export function tileKey(layer: number, q: number, r: number): string {
+  return `${layer},${q},${r}`;
+}
+
+export function buildHexGrid(
+  seed: number,
+  layer = 0
+): Array<{ q: number; r: number; key: string; layer: number }> {
+  const tiles: Array<{ q: number; r: number; key: string; layer: number }> = [];
+  const half = HEX_RADIUS;
   for (let q = -half; q <= half; q++) {
     for (let r = -half; r <= half; r++) {
       if (Math.abs(q + r) > half) continue;
-      // mild seed variation: drop a few edge tiles for interest
-      const h = hash(seed, q, r);
+      // mild seed variation: drop a few edge tiles for interest (varies per layer)
+      const h = hash(seed ^ (layer * 9973), q, r);
       if (Math.abs(q) === half || Math.abs(r) === half || Math.abs(q + r) === half) {
         if (h % 5 === 0) continue;
       }
-      tiles.push({ q, r, key: `${q},${r}` });
+      tiles.push({ q, r, key: tileKey(layer, q, r), layer });
     }
+  }
+  return tiles;
+}
+
+/** Build all stacked layers (0 = top). */
+export function buildHexLayers(seed: number): Array<{ q: number; r: number; key: string; layer: number }> {
+  const tiles: Array<{ q: number; r: number; key: string; layer: number }> = [];
+  for (let layer = 0; layer < HEX_LAYER_COUNT; layer++) {
+    tiles.push(...buildHexGrid(seed, layer));
   }
   return tiles;
 }
@@ -57,11 +83,12 @@ function hash(seed: number, q: number, r: number): number {
 }
 
 export function spawnPositions(count: number, tiles: Array<{ q: number; r: number }>): Vec2[] {
+  const span = Math.max(2, Math.min(3, HEX_RADIUS - 1));
   const corners = [
-    { q: -2, r: -2 },
-    { q: 2, r: -2 },
-    { q: -2, r: 2 },
-    { q: 2, r: 2 },
+    { q: -span, r: -span },
+    { q: span, r: -span },
+    { q: -span, r: span },
+    { q: span, r: span },
   ];
   const positions: Vec2[] = [];
   for (let i = 0; i < count; i++) {
