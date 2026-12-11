@@ -201,6 +201,9 @@ export class HexFallEngine implements GameEngine {
           x: hexToPixel(t.q, t.r).x,
           y: hexToPixel(t.q, t.r).y,
         })),
+        /** Engine clock (ms) — same basis as fallingAt for client fade curves. */
+        elapsedMs: this.elapsed * 1000,
+        fallDelayMs: HEX_FALL_DELAY_MS,
         playerRadius: HEX_PLAYER_RADIUS,
         layerCount: HEX_LAYER_COUNT,
         layerSpacing: HEX_LAYER_SPACING,

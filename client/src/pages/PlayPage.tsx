@@ -5,6 +5,7 @@ import ChunkyButton from '../components/ui/ChunkyButton';
 import ArcadeBackground from '../components/ui/ArcadeBackground';
 import HexFallHud from '../components/game/HexFallHud';
 import BodySwapHud from '../components/game/BodySwapHud';
+import HexFall3D from '../game/hexfall3d/HexFall3D';
 import PhaserGame from '../game/PhaserGame';
 import { useKeyboardInput, useKeySet } from '../hooks/useKeyboardInput';
 import { useMatch } from '../state/MatchContext';
@@ -122,7 +123,11 @@ export default function PlayPage() {
             isHexFall || isBodySwap ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
           }`}
         >
-          <PhaserGame state={state} localPlayerIds={localIds} />
+          {isHexFall ? (
+            <HexFall3D state={state} localPlayerIds={localIds} />
+          ) : (
+            <PhaserGame state={state} localPlayerIds={localIds} />
+          )}
           {isHexFall && state && <HexFallHud state={state} />}
           {isBodySwap && state && <BodySwapHud state={state} localPlayerIds={localIds} />}
         </div>
