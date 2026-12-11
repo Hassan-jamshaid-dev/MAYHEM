@@ -52,7 +52,7 @@ export class LocalMatchHost {
     playerCount?: number;
     hostName?: string;
   }) {
-    const count = Math.min(4, Math.max(2, opts.playerCount || 2));
+    const count = Math.min(4, Math.max(1, opts.playerCount || 2));
     this.mode = opts.mode;
     this.tournament = opts.tournament;
     this.gameId = opts.mode === 'tournament' && opts.tournament

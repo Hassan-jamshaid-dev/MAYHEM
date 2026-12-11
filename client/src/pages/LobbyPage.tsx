@@ -23,7 +23,6 @@ export default function LobbyPage() {
   const [lobby, setLobby] = useState<LobbySnapshot | null>(null);
   const [error, setError] = useState('');
   const [connecting, setConnecting] = useState(true);
-  const [playerCount, setPlayerCount] = useState(2);
   const startedRef = useRef(false);
 
   useEffect(() => {
@@ -47,7 +46,7 @@ export default function LobbyPage() {
             mode: session!.matchMode,
             gameId: session!.gameId,
             tournament: session!.tournament,
-            playerCount,
+            playerCount: session!.playerCount ?? 2,
             hostName: profile!.displayName,
           });
           host.setHandlers({
@@ -129,12 +128,6 @@ export default function LobbyPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.playMode, profile?.id]);
 
-  useEffect(() => {
-    if (session?.playMode === 'offline' && matchBridge.offline) {
-      matchBridge.offline.setPlayerCount(playerCount);
-    }
-  }, [playerCount, session?.playMode]);
-
   if (!session) {
     return (
       <ScreenShell confetti={8}>
@@ -197,19 +190,10 @@ export default function LobbyPage() {
           </ul>
 
           {session.playMode === 'offline' && (
-            <div className="mb-4 flex items-center gap-2">
-              <span className="font-bold text-mayhem-navy">Players:</span>
-              {[2, 3, 4].map((n) => (
-                <ChunkyButton
-                  key={n}
-                  size="sm"
-                  variant={playerCount === n ? 'purple' : 'white'}
-                  onClick={() => setPlayerCount(n)}
-                >
-                  {n}
-                </ChunkyButton>
-              ))}
-            </div>
+            <p className="mb-4 text-sm font-bold text-mayhem-navy/70">
+              {session.playerCount ?? lobby?.players.length ?? 2} player
+              {(session.playerCount ?? 2) === 1 ? '' : 's'} · same device
+            </p>
           )}
 
           <div className="flex flex-wrap gap-3">
@@ -240,7 +224,7 @@ export default function LobbyPage() {
             >
               Start Match
             </ChunkyButton>
-            <Link to="/mode">
+            <Link to="/games">
               <ChunkyButton variant="white">← Back</ChunkyButton>
             </Link>
           </div>

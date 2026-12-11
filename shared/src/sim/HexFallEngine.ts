@@ -107,7 +107,9 @@ export class HexFallEngine implements GameEngine {
     }
 
     const alive = this.players.filter((p) => p.alive);
-    if (alive.length <= 1 || this.timeLeft <= 0) {
+    // Solo practice: only end when timer hits 0 or the lone player falls
+    const lastStanding = this.players.length > 1 && alive.length <= 1;
+    if (alive.length === 0 || lastStanding || this.timeLeft <= 0) {
       this.finish();
     }
   }

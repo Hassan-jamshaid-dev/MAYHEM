@@ -103,7 +103,7 @@ body {
     -webkit-text-stroke: 5px #111;
     paint-order: stroke fill;
     text-shadow: 0 5px 0 rgba(0, 0, 0, 0.35);
-    letter-spacing: -0.02em;
+    letter-spacing: 0.02em;
   }
 
   @supports not (-webkit-text-stroke: 5px #111) {
@@ -115,6 +115,53 @@ body {
         3px 3px 0 #111,
         0 5px 0 #111;
     }
+  }
+
+  /* Choose Mode featured card — white glow + soft pulse */
+  .mode-card-featured > span:last-of-type,
+  .mode-card-featured .group:focus-visible {
+    box-shadow:
+      0 8px 0 0 rgba(0, 0, 0, 0.28),
+      0 0 0 5px rgba(255, 255, 255, 0.92),
+      0 0 28px rgba(255, 255, 255, 0.55);
+  }
+
+  .mode-card-featured:hover > span:last-of-type {
+    box-shadow:
+      0 8px 0 0 rgba(0, 0, 0, 0.28),
+      0 0 0 5px rgba(255, 255, 255, 1),
+      0 0 34px rgba(255, 255, 255, 0.7);
+  }
+
+  /* Number of Players gold selection chrome */
+  .player-count-btn--active {
+    box-shadow:
+      0 7px 0 0 rgba(0, 0, 0, 0.32),
+      0 0 0 5px #ffd200,
+      0 0 26px rgba(255, 210, 0, 0.75) !important;
+    filter: brightness(1.08);
+  }
+
+  .player-count-btn--active::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: -6px;
+    border-radius: 30px;
+    border: 3px solid rgba(255, 232, 106, 0.55);
+    animation: selectPulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes selectPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
   }
 }
 

@@ -5,7 +5,7 @@ type Variant = 'blue' | 'purple' | 'yellow' | 'green' | 'red' | 'navy' | 'white'
 const variantClasses: Record<Variant, string> = {
   blue: 'bg-mayhem-blue text-white',
   purple: 'bg-mayhem-purple text-white',
-  yellow: 'bg-mayhem-yellow text-white',
+  yellow: 'bg-gradient-to-b from-[#FFE86A] to-[#FFD200] text-white text-outline',
   green: 'bg-mayhem-green text-white',
   red: 'bg-mayhem-red text-white',
   navy: 'bg-mayhem-navy text-white',

@@ -7,6 +7,8 @@ export interface MatchSession {
   roomCode?: string;
   gameId?: GameId;
   tournament?: TournamentConfig;
+  /** Offline same-device seats (1–4). Online uses lobby joins. */
+  playerCount?: number;
   isHost: boolean;
   publicQueue?: boolean;
   summary?: MatchSummary;

@@ -18,7 +18,7 @@ export default {
         },
       },
       fontFamily: {
-        display: ['"Fredoka"', '"Nunito"', 'system-ui', 'sans-serif'],
+        display: ['"Luckiest Guy"', '"Fredoka"', '"Nunito"', 'system-ui', 'sans-serif'],
         body: ['"Nunito"', 'system-ui', 'sans-serif'],
       },
       boxShadow: {

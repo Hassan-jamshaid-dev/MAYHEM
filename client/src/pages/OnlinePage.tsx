@@ -13,13 +13,19 @@ export default function OnlinePage() {
   const [error, setError] = useState('');
 
   const goMode = (opts: { create?: boolean; publicQueue?: boolean; roomCode?: string }) => {
+    const isHost = !!opts.create || !!opts.publicQueue;
     setSession({
       playMode: 'online',
       matchMode: 'quick',
-      isHost: !!opts.create,
+      isHost,
       publicQueue: opts.publicQueue,
       roomCode: opts.roomCode,
     });
+    // Joiners skip setup — host already configured the room
+    if (opts.roomCode && !opts.create) {
+      navigate('/lobby');
+      return;
+    }
     navigate('/mode');
   };
 

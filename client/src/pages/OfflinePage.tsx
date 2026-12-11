@@ -48,6 +48,7 @@ export default function OfflinePage() {
               setSession({
                 playMode: 'offline',
                 matchMode: 'quick',
+                playerCount: 1,
                 isHost: true,
               });
               navigate('/mode');

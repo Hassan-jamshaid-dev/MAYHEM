@@ -10,7 +10,7 @@ interface Props {
   height?: number;
 }
 
-export default function PhaserGame({ state, localPlayerIds = [], width = 900, height = 560 }: Props) {
+export default function PhaserGame({ state, localPlayerIds = [], width = 960, height = 600 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
   const sceneRef = useRef<MayhemGameScene | null>(null);
@@ -52,7 +52,7 @@ export default function PhaserGame({ state, localPlayerIds = [], width = 900, he
   return (
     <div
       ref={hostRef}
-      className="mx-auto w-full max-w-4xl overflow-hidden rounded-[22px] border-[3.5px] border-black shadow-chunky bg-mayhem-sky"
+      className="mx-auto w-full max-w-4xl overflow-hidden rounded-[22px] border-[3.5px] border-black bg-mayhem-sky shadow-chunky [&_canvas]:block"
     />
   );
 }

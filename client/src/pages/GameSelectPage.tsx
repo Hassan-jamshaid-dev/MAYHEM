@@ -1,0 +1,229 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { GAME_IDS, type GameId } from '@mayhem/shared';
+import ScreenShell from '../components/ui/ScreenShell';
+import BackButton from '../components/ui/BackButton';
+import SetupLogo from '../components/ui/SetupLogo';
+import BurstAccent from '../components/ui/BurstAccent';
+import ChunkyButton from '../components/ui/ChunkyButton';
+import GameArt, { GAME_CARD_COLORS, GAME_DISPLAY_ORDER } from '../components/setup/GameArt';
+import { useMatch } from '../state/MatchContext';
+
+function buildTournamentGames(selected: GameId[], rounds: 3 | 5): GameId[] {
+  if (selected.length === 0) {
+    return Array.from({ length: rounds }, (_, i) => GAME_IDS[i % GAME_IDS.length]);
+  }
+  return Array.from({ length: rounds }, (_, i) => selected[i % selected.length]);
+}
+
+export default function GameSelectPage() {
+  const navigate = useNavigate();
+  const { session, setSession } = useMatch();
+  const isTournament = session?.matchMode === 'tournament';
+
+  const [quickGame, setQuickGame] = useState<GameId>(session?.gameId || 'hex_fall');
+  const [rounds, setRounds] = useState<3 | 5>(session?.tournament?.rounds || 3);
+  const [selected, setSelected] = useState<GameId[]>(
+    session?.tournament?.games
+      ? Array.from(new Set(session.tournament.games))
+      : [...GAME_IDS]
+  );
+
+  const backTo = useMemo(() => {
+    if (!session) return '/';
+    if (session.playMode === 'offline') return '/players';
+    return '/mode';
+  }, [session]);
+
+  if (!session) {
+    return (
+      <ScreenShell confetti={8}>
+        <div className="flex flex-1 items-center justify-center p-8">
+          <Link to="/">
+            <ChunkyButton>Go Home</ChunkyButton>
+          </Link>
+        </div>
+      </ScreenShell>
+    );
+  }
+
+  const toggleGame = (id: GameId) => {
+    if (!isTournament) {
+      setQuickGame(id);
+      return;
+    }
+    setSelected((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((g) => g !== id);
+      }
+      return [...prev, id];
+    });
+  };
+
+  const isChecked = (id: GameId) => (isTournament ? selected.includes(id) : quickGame === id);
+
+  const start = () => {
+    if (isTournament) {
+      const games = buildTournamentGames(selected, rounds);
+      setSession({
+        ...session,
+        matchMode: 'tournament',
+        gameId: undefined,
+        tournament: { rounds, games },
+      });
+    } else {
+      setSession({
+        ...session,
+        matchMode: 'quick',
+        gameId: quickGame,
+        tournament: undefined,
+      });
+    }
+    navigate('/lobby');
+  };
+
+  return (
+    <ScreenShell confetti={12} intensity="soft">
+      <div className="relative flex flex-1 flex-col items-center px-3 pb-8 pt-5 sm:px-6">
+        <BackButton to={backTo} />
+
+        <div className="mb-5 mt-1 flex w-full max-w-3xl animate-panel-in flex-col items-center gap-1 sm:flex-row sm:items-end sm:justify-between sm:px-14">
+          <SetupLogo className="sm:scale-90" />
+          <div className="text-center sm:text-right">
+            <h2 className="font-display text-[1.65rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
+              Choose Game{isTournament ? '(s)' : ''}
+            </h2>
+            <p className="mt-1 text-sm font-bold text-white/90 text-outline sm:text-base">
+              {isTournament
+                ? 'Select games for your tournament.'
+                : 'Pick one game for your quick match.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex w-full max-w-3xl flex-col gap-3.5">
+          {GAME_DISPLAY_ORDER.map((id, i) => {
+            const checked = isChecked(id);
+            const colors = GAME_CARD_COLORS[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => toggleGame(id)}
+                style={{ animationDelay: `${0.04 + i * 0.07}s` }}
+                className="group relative animate-btn-pop flex min-h-[100px] items-stretch overflow-visible rounded-[24px] sm:min-h-[112px]"
+              >
+                {/* depth slab */}
+                <span
+                  className="pointer-events-none absolute inset-x-0 bottom-0 top-2 rounded-[24px] border-[4px] border-black"
+                  style={{ background: colors.bgDeep }}
+                  aria-hidden
+                />
+
+                <span
+                  className="relative z-10 flex min-h-[100px] w-full items-stretch overflow-hidden rounded-[24px] border-[4px] border-black shadow-[0_7px_0_0_rgba(0,0,0,0.28)] transition duration-200 group-hover:-translate-y-1 group-hover:brightness-105 group-active:translate-y-1 group-active:shadow-[0_2px_0_0_rgba(0,0,0,0.28)] sm:min-h-[112px]"
+                  style={{
+                    background: `linear-gradient(180deg, ${colors.bg} 0%, ${colors.bgDeep} 100%)`,
+                  }}
+                >
+                  <span className="pointer-events-none absolute inset-x-2.5 top-2.5 h-[48%] rounded-[16px] bg-gradient-to-b from-white/35 to-transparent" />
+                  <span className="pointer-events-none absolute inset-[5px] rounded-[18px] border border-white/20" />
+
+                  {/* orange corner check */}
+                  <span
+                    className={`absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-[10px] border-[3px] border-black shadow-[0_3px_0_0_rgba(0,0,0,0.28)] transition ${
+                      checked ? 'bg-[#FF8C00] scale-100' : 'scale-95 bg-white/35'
+                    }`}
+                  >
+                    {checked && (
+                      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
+                        <path
+                          d="M3.5 9.5 L7 13 L14.5 5"
+                          stroke="#fff"
+                          strokeWidth="3.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                      </svg>
+                    )}
+                  </span>
+
+                  {/* illustration panel */}
+                  <div className="relative z-10 flex w-[46%] max-w-[240px] items-center justify-center border-r-[3px] border-black/15 bg-black/10 p-2 sm:w-[40%]">
+                    <div className="h-[84px] w-full sm:h-[92px]">
+                      <GameArt gameId={id} />
+                    </div>
+                  </div>
+
+                  {/* title area */}
+                  <div className="relative z-10 flex flex-1 flex-col justify-center px-4 py-3 pr-14 text-left">
+                    <div className="font-display text-[1.55rem] font-bold uppercase leading-none tracking-wide text-white text-outline sm:text-[1.85rem]">
+                      {colors.title}
+                    </div>
+                    <div className="mt-2 h-1.5 w-16 rounded-full bg-white/35" />
+                  </div>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {isTournament && (
+          <div className="mt-6 flex animate-panel-in items-center rounded-full border-[3.5px] border-black bg-[#2A1850] p-1.5 shadow-[0_5px_0_0_rgba(0,0,0,0.3)]">
+            {([3, 5] as const).map((r) => {
+              const on = rounds === r;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRounds(r)}
+                  className={`flex items-center gap-2 rounded-full px-5 py-2.5 font-display text-base font-bold uppercase transition duration-150 sm:px-7 sm:text-lg ${
+                    on
+                      ? 'bg-gradient-to-b from-[#FFE86A] to-[#FFD200] text-mayhem-navy shadow-[0_3px_0_0_rgba(0,0,0,0.25)]'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-md border-[2.5px] border-black ${
+                      on ? 'bg-[#FF8C00]' : 'bg-[#1a1035]'
+                    }`}
+                  >
+                    {on && (
+                      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+                        <path
+                          d="M2.5 7.5 L5.5 10.5 L11.5 3.5"
+                          stroke="#fff"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                      </svg>
+                    )}
+                  </span>
+                  {r} Games
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mt-7 flex w-full max-w-lg items-center justify-center gap-2 sm:gap-3">
+          <BurstAccent side="left" />
+          <ChunkyButton
+            variant="yellow"
+            size="xl"
+            className="min-w-[240px] flex-1 animate-btn-pop sm:flex-none"
+            style={{ animationDelay: '0.35s' }}
+            onClick={start}
+          >
+            {isTournament ? 'Start Tournament' : 'Start Match'}
+          </ChunkyButton>
+          <BurstAccent side="right" />
+        </div>
+      </div>
+    </ScreenShell>
+  );
+}

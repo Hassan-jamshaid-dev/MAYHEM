@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { GameStateSnapshot, MatchSummary, RoundResult } from '@mayhem/shared';
 import ChunkyButton from '../components/ui/ChunkyButton';
 import ArcadeBackground from '../components/ui/ArcadeBackground';
+import HexFallHud from '../components/game/HexFallHud';
 import PhaserGame from '../game/PhaserGame';
 import { useKeyboardInput, useKeySet } from '../hooks/useKeyboardInput';
 import { useMatch } from '../state/MatchContext';
@@ -23,6 +24,8 @@ export default function PlayPage() {
     }
     return matchBridge.sessionId ? [matchBridge.sessionId] : [];
   }, [session?.playMode]);
+
+  const isHexFall = (state?.gameId ?? session?.gameId) === 'hex_fall';
 
   useEffect(() => {
     const online = matchBridge.online;
@@ -93,21 +96,35 @@ export default function PlayPage() {
   }
 
   return (
-    <div className="relative flex min-h-full flex-col overflow-hidden px-3 py-4">
+    <div
+      className={`relative flex min-h-full flex-col overflow-hidden ${
+        isHexFall ? 'px-2 py-2 sm:px-3 sm:py-3' : 'px-3 py-4'
+      }`}
+    >
       <ArcadeBackground intensity="soft" />
-      <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
-        <h2 className="mayhem-logo-text font-display text-2xl font-bold leading-none tracking-tight">
-          MAYHEM
-        </h2>
-        <div className="status-pill px-3 py-1 font-display text-sm font-bold">
-          {session.playMode === 'offline' ? 'Offline splits' : 'Online'}
-        </div>
-      </div>
 
-      <div className="relative z-10 flex-1">
-        <PhaserGame state={state} localPlayerIds={localIds} />
+      {!isHexFall && (
+        <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
+          <h2 className="mayhem-logo-text font-display text-2xl font-bold leading-none tracking-tight">
+            MAYHEM
+          </h2>
+          <div className="status-pill px-3 py-1 font-display text-sm font-bold">
+            {session.playMode === 'offline' ? 'Offline splits' : 'Online'}
+          </div>
+        </div>
+      )}
+
+      <div className="relative z-10 flex flex-1 items-center justify-center">
+        <div
+          className={`relative w-full overflow-hidden ${
+            isHexFall ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
+          }`}
+        >
+          <PhaserGame state={state} localPlayerIds={localIds} />
+          {isHexFall && state && <HexFallHud state={state} />}
+        </div>
         {countdown !== null && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
             <span
               key={countdown}
               className="animate-btn-pop font-display text-8xl font-bold text-white text-outline"
@@ -116,8 +133,8 @@ export default function PlayPage() {
             </span>
           </div>
         )}
-        {roundBanner && (
-          <div className="pointer-events-none absolute left-0 right-0 top-4 flex justify-center">
+        {roundBanner && !isHexFall && (
+          <div className="pointer-events-none absolute left-0 right-0 top-4 z-30 flex justify-center">
             <span className="animate-panel-in rounded-xl border-[3.5px] border-black bg-mayhem-yellow px-4 py-2 font-display text-lg font-bold text-black shadow-chunky">
               {roundBanner}
             </span>
@@ -125,7 +142,7 @@ export default function PlayPage() {
         )}
       </div>
 
-      <p className="relative z-10 mt-3 text-center text-sm font-bold text-white text-outline">
+      <p className="relative z-10 mt-2 text-center text-sm font-bold text-white text-outline sm:mt-3">
         {session.playMode === 'offline'
           ? 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
           : 'Move: WASD / Arrows · Action: Space / E'}

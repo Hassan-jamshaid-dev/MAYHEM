@@ -7,22 +7,31 @@ export default function ArcadeBackground({
 }: {
   intensity?: 'full' | 'soft';
 }) {
-  const blur = intensity === 'full' ? 'blur-[2px]' : 'blur-[3px]';
-  const opacity = intensity === 'full' ? 'opacity-95' : 'opacity-70';
+  const blur = intensity === 'full' ? 'blur-[2px]' : 'blur-[5px]';
+  const opacity = intensity === 'full' ? 'opacity-95' : 'opacity-55';
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {/* sky wash */}
       <div className="absolute inset-0 bg-arcade-sky" />
 
+      {/* purple stadium atmosphere wash for menu depth */}
+      {intensity === 'soft' && (
+        <>
+          <div className="absolute inset-0 bg-gradient-to-b from-[#7B4DFF]/35 via-transparent to-[#3A1A8C]/45" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_40%,rgba(142,45,226,0.28),transparent_65%)]" />
+        </>
+      )}
+
       {/* soft depth vignette */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_70%,transparent_0%,rgba(26,42,108,0.12)_100%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_70%,transparent_0%,rgba(26,42,108,0.18)_100%)]" />
 
       {/* fluffy clouds */}
       <div className="cloud cloud-a absolute left-[-4%] top-[8%] h-16 w-40 animate-cloud-drift" />
       <div className="cloud cloud-b absolute right-[8%] top-[14%] h-14 w-36 animate-cloud-drift-slow" />
       <div className="cloud cloud-c absolute left-[22%] top-[22%] h-12 w-28 animate-cloud-drift opacity-80" />
       <div className="cloud cloud-d absolute right-[28%] top-[6%] h-10 w-24 animate-cloud-drift-slow opacity-70" />
+      <div className="cloud absolute left-[55%] top-[18%] h-11 w-28 animate-cloud-drift opacity-60" />
 
       {/* whimsical castle / arena — depth-blurred midground */}
       <svg
