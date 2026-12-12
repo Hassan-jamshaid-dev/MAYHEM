@@ -67,6 +67,15 @@ export const BODY_SWAP_DAMAGE_PER_SEC = 18;
 /** Distance at which sword arcs overlap and tick damage applies. */
 export const BODY_SWAP_SWORD_RANGE = 54;
 /**
+ * Hit-zone tick multipliers (relative Y of attacker vs defender).
+ * Attacking from above → head; similar height → torso; from below → legs.
+ */
+export const BODY_SWAP_ZONE_LEGS_MULT = 0.5;
+export const BODY_SWAP_ZONE_TORSO_MULT = 1;
+export const BODY_SWAP_ZONE_HEAD_MULT = 1.75;
+/** |Δy| band (world units) separating head/legs from torso. */
+export const BODY_SWAP_ZONE_BAND = 12;
+/**
  * Exactly 3 outer-color redistributions per match, at these fractions of match duration elapsed.
  * True/inner identity color never changes — only the painted outer look swaps.
  */

@@ -15,8 +15,13 @@ import {
   BODY_SWAP_SHUFFLE_AT_FRAC,
   BODY_SWAP_SPEED,
   BODY_SWAP_SWORD_RANGE,
+  BODY_SWAP_ZONE_HEAD_MULT,
+  BODY_SWAP_ZONE_LEGS_MULT,
+  BODY_SWAP_ZONE_TORSO_MULT,
   boardBlocksSegment,
+  bodySwapHitZone,
   bodySwapSpawns,
+  bodySwapZoneDamageMult,
   clampToArena,
   pickBubbleSpawn,
   resolveBoardCollisions,
@@ -32,7 +37,7 @@ import { toPlayerSnapshot } from './types';
  * BODY SWAP — lanky sword duel in a floating sky-party arena.
  *
  * Win rule (last standing preferred):
- * - Eliminate foes via sword-range tick damage (directional DoT while arcs overlap).
+ * - Eliminate foes via sword-range tick damage (zone DoT: legs/torso/head while in range).
  * - Wooden boards block movement (cover) and block sword LOS.
  * - Fire bubbles: pickup → fire swords for BODY_SWAP_FIRE_BUFF_DURATION_SEC (10s),
  *   dealing BODY_SWAP_FIRE_DAMAGE_MULT (2×) outgoing tick damage. Buff clears on death.
@@ -259,8 +264,9 @@ export class BodySwapEngine implements GameEngine {
   }
 
   /**
-   * Directional DoT: each fighter deals BODY_SWAP_DAMAGE_PER_SEC (× fire mult)
-   * to foes in sword range with clear LOS (boards block).
+   * Directional DoT: each fighter deals BODY_SWAP_DAMAGE_PER_SEC
+   * × fire mult × hit-zone mult to foes in sword range with clear LOS.
+   * Zones (relative Y): legs 0.5×, torso 1×, head 1.75×.
    */
   private applySwordTickDamage(dt: number) {
     const alive = this.players.filter((p) => p.alive);
@@ -273,10 +279,12 @@ export class BodySwapEngine implements GameEngine {
         if (dist > BODY_SWAP_SWORD_RANGE) continue;
         if (boardBlocksSegment(a.x, a.y, b.x, b.y)) continue;
         const base = BODY_SWAP_DAMAGE_PER_SEC * dt;
-        const aMult = (a.fireBuff ?? 0) > 0 ? BODY_SWAP_FIRE_DAMAGE_MULT : 1;
-        const bMult = (b.fireBuff ?? 0) > 0 ? BODY_SWAP_FIRE_DAMAGE_MULT : 1;
-        damage.set(b.id, (damage.get(b.id) || 0) + base * aMult);
-        damage.set(a.id, (damage.get(a.id) || 0) + base * bMult);
+        const aFire = (a.fireBuff ?? 0) > 0 ? BODY_SWAP_FIRE_DAMAGE_MULT : 1;
+        const bFire = (b.fireBuff ?? 0) > 0 ? BODY_SWAP_FIRE_DAMAGE_MULT : 1;
+        const aZone = bodySwapZoneDamageMult(bodySwapHitZone(a.y, b.y));
+        const bZone = bodySwapZoneDamageMult(bodySwapHitZone(b.y, a.y));
+        damage.set(b.id, (damage.get(b.id) || 0) + base * aFire * aZone);
+        damage.set(a.id, (damage.get(a.id) || 0) + base * bFire * bZone);
       }
     }
     for (const p of alive) {
@@ -343,6 +351,9 @@ export class BodySwapEngine implements GameEngine {
         swordRange: BODY_SWAP_SWORD_RANGE,
         maxHp: BODY_SWAP_MAX_HP,
         damagePerSec: BODY_SWAP_DAMAGE_PER_SEC,
+        zoneLegsMult: BODY_SWAP_ZONE_LEGS_MULT,
+        zoneTorsoMult: BODY_SWAP_ZONE_TORSO_MULT,
+        zoneHeadMult: BODY_SWAP_ZONE_HEAD_MULT,
         shufflesDone: this.shufflesDone,
         shufflesTotal: BODY_SWAP_SHUFFLE_AT_FRAC.length,
         shuffleFlash: this.shuffleFlash,

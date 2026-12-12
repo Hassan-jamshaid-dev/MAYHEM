@@ -5,7 +5,7 @@ import { HEX_SIZE, HEX_TILE_FILL } from '@mayhem/shared';
 export const TILE_RADIUS = HEX_SIZE * HEX_TILE_FILL;
 /** Chunky plastic block depth — matches mockup extruded tiles. */
 export const TILE_THICKNESS = 14;
-/** Vertical gap between layer centers in 3D (overview must show all 4). */
+/** Vertical gap between layer centers in 3D (overview must show all layers). */
 export const LAYER_GAP = 38;
 
 export function simToWorld(x: number, y: number, layer: number): THREE.Vector3 {
@@ -44,13 +44,14 @@ function buildBeveledHex(radius: number, thickness: number): THREE.BufferGeometr
   }
   shape.closePath();
 
+  // Lower bevelSegments / no heavy tessellation — big win vs clearcoat Physical mats
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: thickness,
     bevelEnabled: true,
-    bevelThickness: Math.min(2.4, thickness * 0.18),
-    bevelSize: Math.min(2.1, radius * 0.07),
+    bevelThickness: Math.min(1.8, thickness * 0.14),
+    bevelSize: Math.min(1.5, radius * 0.055),
     bevelOffset: 0,
-    bevelSegments: 3,
+    bevelSegments: 1,
     curveSegments: 1,
   });
 

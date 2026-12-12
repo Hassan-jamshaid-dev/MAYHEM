@@ -58,6 +58,9 @@ type FighterState = {
   wasFire: boolean;
 };
 
+const MAX_PARTICLES = 80;
+const MAX_TRAIL_PER_SWORD = 7;
+
 export type BodySwapDrawContext = {
   graphics: Phaser.GameObjects.Graphics;
   fx: Phaser.GameObjects.Graphics;
@@ -88,7 +91,8 @@ export type BodySwapDrawContext = {
  */
 export class BodySwapWorld {
   private particles: Particle[] = [];
-  private swordTrails: SwordTrail[] = [];
+  /** Per-fighter tip trails — never connect tips across players (that looked like fused swords). */
+  private swordTrailsByPlayer = new Map<string, SwordTrail[]>();
   private hpVis = new Map<string, HpVisual>();
   private fighterState = new Map<string, FighterState>();
   private clashCooldown = 0;
@@ -96,24 +100,29 @@ export class BodySwapWorld {
 
   reset() {
     this.particles = [];
-    this.swordTrails = [];
+    this.swordTrailsByPlayer.clear();
     this.hpVis.clear();
     this.fighterState.clear();
     this.clashCooldown = 0;
     this.knownBubbles.clear();
   }
 
+  private pushParticle(p: Particle) {
+    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
+    this.particles.push(p);
+  }
+
   onShuffle(players: BodySwapPlayerView[]) {
     for (const p of players) {
-      this.spawnPaintBurst(p.render.x, p.render.y, this.hex(p.color), 28);
+      this.spawnPaintBurst(p.render.x, p.render.y, this.hex(p.color), 14);
     }
   }
 
   onFirePickup(x: number, y: number) {
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 14; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 80 + Math.random() * 220;
-      this.particles.push({
+      this.pushParticle({
         x,
         y,
         vx: Math.cos(a) * sp,
@@ -125,8 +134,8 @@ export class BodySwapWorld {
         kind: 'ember',
       });
     }
-    for (let i = 0; i < 10; i++) {
-      this.particles.push({
+    for (let i = 0; i < 6; i++) {
+      this.pushParticle({
         x: x + (Math.random() - 0.5) * 20,
         y: y + (Math.random() - 0.5) * 20,
         vx: (Math.random() - 0.5) * 40,
@@ -141,11 +150,11 @@ export class BodySwapWorld {
   }
 
   onHpLoss(x: number, y: number, amount: number) {
-    const n = Math.min(12, 4 + Math.floor(amount));
+    const n = Math.min(8, 3 + Math.floor(amount));
     for (let i = 0; i < n; i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
       const sp = 50 + Math.random() * 100;
-      this.particles.push({
+      this.pushParticle({
         x,
         y: y - 20,
         vx: Math.cos(a) * sp,
@@ -167,7 +176,7 @@ export class BodySwapWorld {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 90 + Math.random() * 240;
-      this.particles.push({
+      this.pushParticle({
         x,
         y,
         vx: Math.cos(a) * sp,
@@ -185,7 +194,7 @@ export class BodySwapWorld {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 100 + Math.random() * 280;
-      this.particles.push({
+      this.pushParticle({
         x,
         y,
         vx: Math.cos(a) * sp,
@@ -200,7 +209,7 @@ export class BodySwapWorld {
   }
 
   private spawnRunPuff(x: number, y: number) {
-    this.particles.push({
+    this.pushParticle({
       x: x + (Math.random() - 0.5) * 12,
       y: y + 12,
       vx: (Math.random() - 0.5) * 24,
@@ -211,6 +220,16 @@ export class BodySwapWorld {
       size: 6 + Math.random() * 5,
       kind: 'puff',
     });
+  }
+
+  private pushSwordTrail(playerId: string, tip: SwordTrail) {
+    let trails = this.swordTrailsByPlayer.get(playerId);
+    if (!trails) {
+      trails = [];
+      this.swordTrailsByPlayer.set(playerId, trails);
+    }
+    trails.push(tip);
+    while (trails.length > MAX_TRAIL_PER_SWORD) trails.shift();
   }
 
   updateParticles(dt: number) {
@@ -224,9 +243,11 @@ export class BodySwapWorld {
       else p.vy += (p.kind === 'spark' ? 120 : 320) * dt;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
-    for (let i = this.swordTrails.length - 1; i >= 0; i--) {
-      this.swordTrails[i].life -= dt;
-      if (this.swordTrails[i].life <= 0) this.swordTrails.splice(i, 1);
+    for (const trails of this.swordTrailsByPlayer.values()) {
+      for (let i = trails.length - 1; i >= 0; i--) {
+        trails[i].life -= dt;
+        if (trails[i].life <= 0) trails.splice(i, 1);
+      }
     }
     if (this.clashCooldown > 0) this.clashCooldown = Math.max(0, this.clashCooldown - dt);
   }
@@ -252,13 +273,13 @@ export class BodySwapWorld {
         const b = living[j];
         const d = Math.hypot(a.render.x - b.render.x, a.render.y - b.render.y);
         if (d > swordRange) continue;
-        this.drawClashTelegraph(fx, ox, oy, a, b, swordRange, time);
+        this.drawClashTelegraph(fx, ox, oy, a, b, time);
         if (this.clashCooldown <= 0) {
           const mx = (a.render.x + b.render.x) / 2;
           const my = (a.render.y + b.render.y) / 2;
-          this.spawnSparks(mx, my, 12);
-          ctx.onScreenPunch?.(0.22);
-          this.clashCooldown = 0.12;
+          this.spawnSparks(mx, my, 5);
+          ctx.onScreenPunch?.(0.14);
+          this.clashCooldown = 0.2;
         }
       }
     }
@@ -297,7 +318,7 @@ export class BodySwapWorld {
       this.updateHpVisual(ip, dt);
 
       const speed = Math.hypot(ip.target.x - ip.prev.x, ip.target.y - ip.prev.y);
-      if (speed > 3.5 && Math.random() < dt * 16) this.spawnRunPuff(ip.render.x, ip.render.y);
+      if (speed > 3.5 && Math.random() < dt * 8) this.spawnRunPuff(ip.render.x, ip.render.y);
 
       if (ip.cooldown && ip.cooldown > 4.5) {
         this.drawSwapBurst(fx, x, y, time, ip.cooldown);
@@ -305,8 +326,8 @@ export class BodySwapWorld {
 
       if (onFire) {
         this.drawFireAura(fx, x, y, time);
-        if (Math.random() < dt * 20) {
-          this.particles.push({
+        if (Math.random() < dt * 10) {
+          this.pushParticle({
             x: ip.render.x + (Math.random() - 0.5) * 18,
             y: ip.render.y - 8 - Math.random() * 22,
             vx: (Math.random() - 0.5) * 30,
@@ -340,10 +361,10 @@ export class BodySwapWorld {
         fireSword: onFire,
       });
 
-      this.swordTrails.push({
+      this.pushSwordTrail(ip.id, {
         x: tip.x - ox,
         y: tip.y - oy,
-        life: onFire ? 0.3 : 0.2,
+        life: onFire ? 0.22 : 0.14,
         color: onFire ? 0xff8c00 : this.hex(ip.color),
         fire: onFire,
       });
@@ -384,9 +405,9 @@ export class BodySwapWorld {
     const now = new Set(bubbles.map((b) => b.id));
     for (const b of bubbles) {
       if (!this.knownBubbles.has(b.id)) {
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < 6; i++) {
           const a = Math.random() * Math.PI * 2;
-          this.particles.push({
+          this.pushParticle({
             x: b.x,
             y: b.y,
             vx: Math.cos(a) * (50 + Math.random() * 70),
@@ -867,13 +888,13 @@ export class BodySwapWorld {
     fx.strokeCircle(x, y - 6, 32 + Math.sin(time * 10) * 3);
   }
 
+  /** Midpoint clash spark only — no bar between fighters (that looked like fused swords). */
   private drawClashTelegraph(
     fx: Phaser.GameObjects.Graphics,
     ox: number,
     oy: number,
     a: BodySwapPlayerView,
     b: BodySwapPlayerView,
-    swordRange: number,
     time: number
   ) {
     const ax = ox + a.render.x;
@@ -885,22 +906,10 @@ export class BodySwapWorld {
     const pulse = 0.4 + Math.sin(time * 20) * 0.25;
     const fireClash = (a.fireBuff ?? 0) > 0 || (b.fireBuff ?? 0) > 0;
 
-    fx.lineStyle(2.5, fireClash ? 0xff8c00 : 0xff3b3b, 0.35 + pulse * 0.35);
-    fx.strokeCircle(ax, ay, swordRange * 0.55);
-    fx.strokeCircle(bx, by, swordRange * 0.55);
-
-    fx.fillStyle(fireClash ? 0xff8c00 : 0xffe86a, pulse * 0.5);
-    fx.fillCircle(mx, my, 12 + Math.sin(time * 26) * 4);
-    fx.lineStyle(3, 0xffffff, pulse);
-    fx.strokeCircle(mx, my, 18);
-    fx.lineStyle(2, fireClash ? 0xff3b00 : 0xffd200, pulse * 0.8);
-    fx.lineBetween(ax, ay, bx, by);
-
-    for (let i = 0; i < 3; i++) {
-      const t = (Math.sin(time * 18 + i * 2) * 0.5 + 0.5 + i * 0.2) % 1;
-      fx.fillStyle(0xffffff, 0.8);
-      fx.fillCircle(ax + (bx - ax) * t, ay + (by - ay) * t, 2.5);
-    }
+    fx.fillStyle(fireClash ? 0xff8c00 : 0xffe86a, pulse * 0.45);
+    fx.fillCircle(mx, my, 8 + Math.sin(time * 26) * 2.5);
+    fx.lineStyle(2, 0xffffff, pulse * 0.7);
+    fx.strokeCircle(mx, my, 12);
   }
 
   private drawMotionTrail(
@@ -919,19 +928,21 @@ export class BodySwapWorld {
   }
 
   private drawSwordTrails(fx: Phaser.GameObjects.Graphics, ox: number, oy: number) {
-    for (let i = 0; i < this.swordTrails.length - 1; i++) {
-      const a = this.swordTrails[i];
-      const b = this.swordTrails[i + 1];
-      if (a.life <= 0 || b.life <= 0) continue;
-      const alpha = Math.min(a.life, b.life) / (a.fire ? 0.3 : 0.2);
-      if (a.fire) {
-        fx.lineStyle(8, 0xff3b00, alpha * 0.4);
+    for (const trails of this.swordTrailsByPlayer.values()) {
+      for (let i = 0; i < trails.length - 1; i++) {
+        const a = trails[i];
+        const b = trails[i + 1];
+        if (a.life <= 0 || b.life <= 0) continue;
+        const alpha = Math.min(a.life, b.life) / (a.fire ? 0.22 : 0.14);
+        if (a.fire) {
+          fx.lineStyle(6, 0xff3b00, alpha * 0.35);
+          fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
+        }
+        fx.lineStyle(4, 0xffffff, alpha * 0.45);
+        fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
+        fx.lineStyle(2.2, a.color, alpha * 0.7);
         fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
       }
-      fx.lineStyle(5.5, 0xffffff, alpha * 0.55);
-      fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
-      fx.lineStyle(2.8, a.color, alpha * 0.75);
-      fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
     }
   }
 

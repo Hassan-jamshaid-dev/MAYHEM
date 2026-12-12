@@ -202,11 +202,12 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
   const eBack = xf(elbowBack.x, elbowBack.y);
   const eSword = xf(elbowSword.x, elbowSword.y);
 
-  // Sword tip — readable slash arc
+  // Individual blade ≈ arm length — held from the sword hand only (never spans to foe).
+  const bladeLen = armLen;
   const slash = Math.sin(time * (moving ? 15 : 6.5) + (attacking ? 2.4 : 0)) * slashBoost;
   const tipLocal = {
-    x: swordHandLocal.x + facing * (26 + slash * 5),
-    y: swordHandLocal.y - 16 + slash * 3 + (attacking ? -10 : 0),
+    x: swordHandLocal.x + facing * (bladeLen * 0.9 + slash * 4),
+    y: swordHandLocal.y - bladeLen * 0.42 + slash * 2.5 + (attacking ? -8 : 0),
   };
   const tip = xf(tipLocal.x, tipLocal.y);
   if (opts.outSwordTip) {
@@ -244,30 +245,23 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
     drawCapsuleLimb(g, [shoulder, eSword, swordHand], limbW * 0.95, col);
   }
 
-  // Sword arc ghost (readability)
+  // Sword arc ghost (readability) — short arc around this fighter's hand only
   if (moving || attacking) {
     const arcA = Math.atan2(tip.y - swordHand.y, tip.x - swordHand.x);
     g.lineStyle(2.2, fireSword ? 0xff8c00 : 0xffffff, 0.28);
     g.beginPath();
-    g.arc(
-      swordHand.x,
-      swordHand.y,
-      22,
-      arcA - 0.55,
-      arcA + 0.35,
-      false
-    );
+    g.arc(swordHand.x, swordHand.y, bladeLen * 0.85, arcA - 0.55, arcA + 0.35, false);
     g.strokePath();
   }
 
-  // Blade
+  // Blade — single weapon from this hand to tip (never drawn toward another player)
   g.lineStyle(8.5, 0x111111, 1);
   g.lineBetween(swordHand.x, swordHand.y, tip.x, tip.y);
   if (fireSword) {
     const flicker = 0.7 + Math.sin(time * 24) * 0.3;
-    // Flame envelope around blade
-    for (let i = 0; i < 5; i++) {
-      const t = i / 4;
+    // Flame envelope (capped for frame cost)
+    for (let i = 0; i < 3; i++) {
+      const t = i / 2;
       const fx = lerp(swordHand.x, tip.x, t) + Math.sin(time * 18 + i * 2) * 3.5;
       const fy = lerp(swordHand.y, tip.y, t) - 2 - Math.sin(time * 22 + i) * 2;
       g.fillStyle(i % 2 === 0 ? 0xff3b00 : 0xff8c00, 0.35 * flicker);

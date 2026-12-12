@@ -11,12 +11,16 @@ import {
   BODY_SWAP_MAX_HP,
   BODY_SWAP_SHUFFLE_AT_FRAC,
   BODY_SWAP_SWORD_RANGE,
+  BODY_SWAP_ZONE_BAND,
+  BODY_SWAP_ZONE_HEAD_MULT,
+  BODY_SWAP_ZONE_LEGS_MULT,
+  BODY_SWAP_ZONE_TORSO_MULT,
 } from '../constants';
 
 export const BODY_SWAP_ARENA_W = 720;
 export const BODY_SWAP_ARENA_H = 480;
-/** Party pacing (~Fall Guys stroll/dash) — was 210 (too zippy). */
-export const BODY_SWAP_SPEED = 152;
+/** Party pacing — was 152 (sluggish); ~182 feels responsive without zippy. */
+export const BODY_SWAP_SPEED = 182;
 export const BODY_SWAP_PLAYER_RADIUS = 14;
 
 export {
@@ -31,7 +35,39 @@ export {
   BODY_SWAP_MAX_HP,
   BODY_SWAP_SHUFFLE_AT_FRAC,
   BODY_SWAP_SWORD_RANGE,
+  BODY_SWAP_ZONE_BAND,
+  BODY_SWAP_ZONE_HEAD_MULT,
+  BODY_SWAP_ZONE_LEGS_MULT,
+  BODY_SWAP_ZONE_TORSO_MULT,
 };
+
+export type BodySwapHitZone = 'legs' | 'torso' | 'head';
+
+/**
+ * Zone the attacker's sword contacts on the defender (lanky vertical body).
+ * Attacker above (smaller y) → head; similar height → torso; below → legs.
+ */
+export function bodySwapHitZone(
+  attackerY: number,
+  defenderY: number,
+  band = BODY_SWAP_ZONE_BAND
+): BodySwapHitZone {
+  const dy = attackerY - defenderY;
+  if (dy < -band) return 'head';
+  if (dy > band) return 'legs';
+  return 'torso';
+}
+
+export function bodySwapZoneDamageMult(zone: BodySwapHitZone): number {
+  switch (zone) {
+    case 'legs':
+      return BODY_SWAP_ZONE_LEGS_MULT;
+    case 'head':
+      return BODY_SWAP_ZONE_HEAD_MULT;
+    default:
+      return BODY_SWAP_ZONE_TORSO_MULT;
+  }
+}
 
 /** Small floating wooden board (center + size). Collision + sword-cover. */
 export type BodySwapBoard = {

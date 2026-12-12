@@ -317,17 +317,19 @@ export class MayhemGameScene extends Phaser.Scene {
     this.fx.clear();
     this.overlay.clear();
 
-    // interpolate players
+    // interpolate players — Body Swap uses snappier follow (esp. local) for less lag feel
+    const isBodySwap = this.state?.gameId === 'body_swap';
     for (const ip of this.players.values()) {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
-      ip.render.x += (ip.target.x - ip.render.x) * Math.min(1, k * 14);
-      ip.render.y += (ip.target.y - ip.render.y) * Math.min(1, k * 14);
+      const localBoost = isBodySwap && this.localIds.has(ip.id) ? 28 : isBodySwap ? 20 : 14;
+      ip.render.x += (ip.target.x - ip.render.x) * Math.min(1, k * localBoost);
+      ip.render.y += (ip.target.y - ip.render.y) * Math.min(1, k * localBoost);
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
       ip.squash += (1 - ip.squash) * Math.min(1, dt * 8);
       if (ip.hitFlash > 0) ip.hitFlash = Math.max(0, ip.hitFlash - dt);
       if (ip.alive) {
         ip.trail.push({ x: ip.render.x, y: ip.render.y });
-        const maxTrail = this.state?.gameId === 'body_swap' ? 12 : 8;
+        const maxTrail = isBodySwap ? 6 : 8;
         if (ip.trail.length > maxTrail) ip.trail.shift();
       }
     }

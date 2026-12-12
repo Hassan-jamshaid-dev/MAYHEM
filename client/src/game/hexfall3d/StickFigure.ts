@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 
+/** Overall figure scale — must read clearly against HEX_SIZE≈38 tiles. */
+const FIG_SCALE = 1.9;
+
 function bodyMat(color: number): THREE.MeshStandardMaterial {
-  // Per-figure materials so hit-flash / emissive don't leak across players
   return new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.32,
-    metalness: 0.12,
+    roughness: 0.38,
+    metalness: 0.08,
     emissive: color,
-    emissiveIntensity: 0.16,
+    emissiveIntensity: 0.55,
   });
 }
 
@@ -21,8 +23,8 @@ type DustPuff = {
 };
 
 /**
- * Chunky Fall Guys–adjacent bean figure: plastic capsules, soft outline,
- * run bob, and white motion dust puffs at the feet.
+ * High-visibility party stick figure: large scale, strong emissive,
+ * black outline that draws on top, minimal dust.
  */
 export class StickFigure {
   readonly group = new THREE.Group();
@@ -37,17 +39,18 @@ export class StickFigure {
     legR: THREE.Mesh;
   };
   private outline: THREE.Group;
+  private outlineMat: THREE.MeshBasicMaterial;
   private bob = 0;
   private squash = 1;
   private hitFlash = 0;
   private labelSprite: THREE.Sprite | null = null;
   private dust: DustPuff[] = [];
   private dustRoot = new THREE.Group();
-  private dustGeo = new THREE.SphereGeometry(2.4, 6, 5);
+  private dustGeo = new THREE.SphereGeometry(2.4, 5, 4);
   private dustMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.45,
     depthWrite: false,
   });
   private dustAcc = 0;
@@ -56,66 +59,80 @@ export class StickFigure {
   constructor(colorHex: string | number, displayName: string) {
     this.color = typeof colorHex === 'string' ? parseInt(colorHex.replace('#', ''), 16) : colorHex;
 
-    const torso = mesh(new THREE.CapsuleGeometry(4.8, 8, 5, 10), bodyMat(this.color));
-    torso.position.y = 15;
-    const belly = mesh(new THREE.SphereGeometry(5.2, 12, 10), bodyMat(this.color));
-    belly.position.y = 12;
-    const head = mesh(new THREE.SphereGeometry(6.2, 14, 12), bodyMat(this.color));
-    head.position.y = 27.5;
-    const armL = mesh(new THREE.CapsuleGeometry(2.2, 7.5, 4, 8), bodyMat(this.color));
-    armL.position.set(-8.2, 17, 0);
-    const armR = mesh(new THREE.CapsuleGeometry(2.2, 7.5, 4, 8), bodyMat(this.color));
-    armR.position.set(8.2, 17, 0);
-    const legL = mesh(new THREE.CapsuleGeometry(2.4, 8.5, 4, 8), bodyMat(this.color));
-    legL.position.set(-3.6, 5, 0);
-    const legR = mesh(new THREE.CapsuleGeometry(2.4, 8.5, 4, 8), bodyMat(this.color));
-    legR.position.set(3.6, 5, 0);
+    // Slightly lower poly capsules / spheres — still readable at FIG_SCALE
+    const torso = mesh(new THREE.CapsuleGeometry(5.2, 9, 4, 8), bodyMat(this.color));
+    torso.position.y = 16;
+    const belly = mesh(new THREE.SphereGeometry(5.6, 10, 8), bodyMat(this.color));
+    belly.position.y = 13;
+    const head = mesh(new THREE.SphereGeometry(6.8, 12, 10), bodyMat(this.color));
+    head.position.y = 30;
+    const armL = mesh(new THREE.CapsuleGeometry(2.4, 8, 3, 6), bodyMat(this.color));
+    armL.position.set(-9, 18, 0);
+    const armR = mesh(new THREE.CapsuleGeometry(2.4, 8, 3, 6), bodyMat(this.color));
+    armR.position.set(9, 18, 0);
+    const legL = mesh(new THREE.CapsuleGeometry(2.6, 9, 3, 6), bodyMat(this.color));
+    legL.position.set(-4, 5.5, 0);
+    const legR = mesh(new THREE.CapsuleGeometry(2.6, 9, 3, 6), bodyMat(this.color));
+    legR.position.set(4, 5.5, 0);
 
     this.limbs = { torso, belly, head, armL, armR, legL, legR };
     for (const m of Object.values(this.limbs)) {
-      m.castShadow = true;
-      m.receiveShadow = true;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      m.renderOrder = 12;
+      m.frustumCulled = true;
       this.group.add(m);
     }
 
+    // Thick black outline shells — depthTest off so tiles don't bury the silhouette
+    this.outlineMat = new THREE.MeshBasicMaterial({
+      color: 0x0a0614,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.92,
+    });
     this.outline = new THREE.Group();
-    const outlineMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-    const addShell = (geo: THREE.BufferGeometry, pos: THREE.Vector3, s = 1.2) => {
-      const shell = new THREE.Mesh(geo, outlineMat);
+    this.outline.renderOrder = 11;
+    const addShell = (geo: THREE.BufferGeometry, pos: THREE.Vector3, s = 1.28) => {
+      const shell = new THREE.Mesh(geo, this.outlineMat);
       shell.position.copy(pos);
       shell.scale.setScalar(s);
-      shell.renderOrder = -1;
+      shell.renderOrder = 11;
+      shell.frustumCulled = true;
       this.outline.add(shell);
     };
-    addShell(new THREE.CapsuleGeometry(4.8, 8, 3, 6), new THREE.Vector3(0, 15, 0));
-    addShell(new THREE.SphereGeometry(5.2, 8, 6), new THREE.Vector3(0, 12, 0), 1.22);
-    addShell(new THREE.SphereGeometry(6.2, 8, 6), new THREE.Vector3(0, 27.5, 0), 1.22);
+    addShell(new THREE.CapsuleGeometry(5.2, 9, 3, 6), new THREE.Vector3(0, 16, 0));
+    addShell(new THREE.SphereGeometry(5.6, 8, 6), new THREE.Vector3(0, 13, 0), 1.3);
+    addShell(new THREE.SphereGeometry(6.8, 8, 6), new THREE.Vector3(0, 30, 0), 1.3);
     this.group.add(this.outline);
 
-    // Soft contact blob shadow
     this.shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(9, 16),
+      new THREE.CircleGeometry(11, 12),
       new THREE.MeshBasicMaterial({
         color: 0x000000,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.32,
         depthWrite: false,
       })
     );
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = 0.4;
+    this.shadow.position.y = 0.5;
+    this.shadow.renderOrder = 1;
     this.group.add(this.shadow);
 
     this.group.add(this.dustRoot);
+    this.group.scale.setScalar(FIG_SCALE);
 
-    this.labelSprite = makeNameSprite(displayName);
-    this.labelSprite.position.y = 38;
+    this.labelSprite = makeNameSprite(displayName, this.color);
+    this.labelSprite.position.y = 42;
+    this.labelSprite.renderOrder = 20;
     this.group.add(this.labelSprite);
   }
 
   setLocalHighlight(on: boolean) {
     if (!this.labelSprite) return;
-    this.labelSprite.scale.set(on ? 44 : 36, on ? 15 : 12, 1);
+    this.labelSprite.scale.set(on ? 52 : 42, on ? 17 : 14, 1);
   }
 
   setHitFlash(t: number) {
@@ -153,9 +170,9 @@ export class StickFigure {
     const bounce = Math.sin(this.bob) * (1.4 + run * 2.6);
     const swing = Math.sin(this.bob) * (0.4 + run * 0.65);
 
-    this.limbs.torso.position.y = 15 + bounce * 0.35;
-    this.limbs.belly.position.y = 12 + bounce * 0.3;
-    this.limbs.head.position.y = 27.5 + bounce * 0.5;
+    this.limbs.torso.position.y = 16 + bounce * 0.35;
+    this.limbs.belly.position.y = 13 + bounce * 0.3;
+    this.limbs.head.position.y = 30 + bounce * 0.5;
     this.limbs.armL.rotation.x = swing;
     this.limbs.armR.rotation.x = -swing;
     this.limbs.legL.rotation.x = -swing * 1.15;
@@ -163,9 +180,10 @@ export class StickFigure {
     this.limbs.armL.rotation.z = 0.15 + run * 0.1;
     this.limbs.armR.rotation.z = -0.15 - run * 0.1;
 
-    this.group.scale.set(1, this.squash, 1 / Math.sqrt(this.squash));
+    // Preserve FIG_SCALE while applying squash
+    this.group.scale.set(FIG_SCALE, FIG_SCALE * this.squash, FIG_SCALE / Math.sqrt(this.squash));
     this.shadow.scale.set(1.1 - run * 0.15, 1, 1.1 - run * 0.15);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.22 + run * 0.1;
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.26 + run * 0.1;
 
     if (facingX !== 0 || facingZ !== 0) {
       const ang = Math.atan2(facingX, facingZ);
@@ -175,20 +193,18 @@ export class StickFigure {
     const flash = this.hitFlash > 0 ? 0.55 : 0;
     for (const m of Object.values(this.limbs)) {
       const mat = m.material as THREE.MeshStandardMaterial;
-      // Shared mats — only bump emissive intensity briefly via a per-instance approach
-      // is limited; flash is still readable as scale punch on hit.
       if (flash > 0) {
-        mat.emissiveIntensity = 0.16 + flash;
+        mat.emissiveIntensity = 0.55 + flash;
         mat.emissive.setHex(0xffffff);
       } else {
-        mat.emissiveIntensity = 0.16;
+        mat.emissiveIntensity = 0.55;
         mat.emissive.setHex(this.color);
       }
     }
 
-    // Motion dust
+    // Sparse motion dust (perf)
     this.dustAcc += dt;
-    if (run > 0.25 && this.dustAcc > 0.06) {
+    if (run > 0.35 && this.dustAcc > 0.12 && this.dust.length < 4) {
       this.dustAcc = 0;
       this.spawnDust(run);
     }
@@ -197,15 +213,15 @@ export class StickFigure {
 
   private spawnDust(run: number) {
     const mat = this.dustMat.clone();
-    mat.opacity = 0.5 + run * 0.25;
+    mat.opacity = 0.4 + run * 0.2;
     const meshP = new THREE.Mesh(this.dustGeo, mat);
     meshP.position.set((Math.random() - 0.5) * 6, 1.5, (Math.random() - 0.5) * 6);
     meshP.scale.setScalar(0.7 + Math.random() * 0.8);
     this.dustRoot.add(meshP);
     this.dust.push({
       mesh: meshP,
-      life: 0.35 + Math.random() * 0.2,
-      max: 0.55,
+      life: 0.28 + Math.random() * 0.15,
+      max: 0.45,
       vx: (Math.random() - 0.5) * 12,
       vy: 8 + Math.random() * 14,
       vz: (Math.random() - 0.5) * 12,
@@ -222,7 +238,7 @@ export class StickFigure {
       d.vy -= 18 * dt;
       const t = Math.max(0, d.life / d.max);
       d.mesh.scale.setScalar(0.6 + (1 - t) * 1.4);
-      (d.mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.55;
+      (d.mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.45;
       if (d.life <= 0) {
         d.mesh.removeFromParent();
         (d.mesh.material as THREE.Material).dispose();
@@ -240,9 +256,9 @@ export class StickFigure {
     this.outline.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        (o.material as THREE.Material).dispose();
       }
     });
+    this.outlineMat.dispose();
     for (const d of this.dust) {
       d.mesh.removeFromParent();
       (d.mesh.material as THREE.Material).dispose();
@@ -263,34 +279,42 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material) {
   return new THREE.Mesh(geo, mat);
 }
 
-function makeNameSprite(name: string): THREE.Sprite {
+function makeNameSprite(name: string, color: number): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, 256, 64);
-  // Pill backdrop
-  ctx.fillStyle = 'rgba(42,11,92,0.75)';
-  roundRect(ctx, 24, 12, 208, 40, 16);
+  const r = (color >> 16) & 0xff;
+  const g = (color >> 8) & 0xff;
+  const b = color & 0xff;
+  ctx.fillStyle = `rgba(${Math.min(255, r + 20)},${Math.min(255, g + 20)},${Math.min(255, b + 20)},0.88)`;
+  roundRect(ctx, 20, 10, 216, 44, 18);
   ctx.fill();
-  ctx.strokeStyle = '#111';
-  ctx.lineWidth = 4;
-  roundRect(ctx, 24, 12, 208, 40, 16);
+  ctx.strokeStyle = '#0a0614';
+  ctx.lineWidth = 5;
+  roundRect(ctx, 20, 10, 216, 44, 18);
   ctx.stroke();
-  ctx.font = 'bold 26px "Fredoka", system-ui, sans-serif';
+  ctx.font = 'bold 28px "Fredoka", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = '#111';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#0a0614';
   ctx.strokeText(name.slice(0, 12), 128, 32);
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = '#ffffff';
   ctx.fillText(name.slice(0, 12), 128, 32);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
   const spr = new THREE.Sprite(mat);
-  spr.scale.set(36, 12, 1);
+  spr.scale.set(42, 14, 1);
   spr.center.set(0.5, 0);
+  spr.renderOrder = 20;
   return spr;
 }
 

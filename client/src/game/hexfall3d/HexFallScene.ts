@@ -13,6 +13,7 @@ import {
   LAYER_GAP,
   simToWorld,
   TILE_THICKNESS,
+  disposeSharedGeometry,
 } from './hexGeometry';
 import { tilePaletteColor, warnProgress, warnVisual } from './palette';
 import { StickFigure } from './StickFigure';
@@ -20,17 +21,19 @@ import { buildSkyKingdom } from './SkyKingdom';
 
 /** Online follow camera (third-person chase). */
 const FOLLOW_FOV = 48;
-const FOLLOW_HEIGHT = 145;
-const FOLLOW_DIST = 210;
+const FOLLOW_HEIGHT = 130;
+const FOLLOW_DIST = 175;
 
 /**
- * Offline overview camera — high isometric tilt so all rings/layers stay in frame
- * for local multiplayer on one screen. Scaled from arena extent.
+ * Offline overview — steeper, closer so all layers read and players aren't
+ * buried behind hex faces. Scaled from arena extent.
  */
-const OVERVIEW_FOV = 44;
-const OVERVIEW_HEIGHT_SCALE = 1.28;
-const OVERVIEW_DIST_SCALE = 1.42;
-const OVERVIEW_LOOK_Y_FACTOR = 0.48;
+const OVERVIEW_FOV = 42;
+const OVERVIEW_HEIGHT_SCALE = 1.05;
+const OVERVIEW_DIST_SCALE = 1.05;
+const OVERVIEW_LOOK_Y_FACTOR = 0.42;
+/** Lift feet slightly above tile top so figures aren't sunk in bevels. */
+const PLAYER_Y_LIFT = TILE_THICKNESS * 0.5 + 3;
 
 type TileSnap = {
   key: string;
@@ -44,7 +47,7 @@ type TileSnap = {
 type TileVisual = {
   key: string;
   mesh: THREE.Mesh;
-  mat: THREE.MeshPhysicalMaterial;
+  mat: THREE.MeshStandardMaterial;
   rim: THREE.LineSegments;
   rimMat: THREE.LineBasicMaterial;
   baseColor: THREE.Color;
@@ -59,7 +62,7 @@ type TileVisual = {
 
 type FallingDebris = {
   mesh: THREE.Mesh;
-  mat: THREE.MeshPhysicalMaterial;
+  mat: THREE.MeshStandardMaterial;
   vx: number;
   vy: number;
   vz: number;
@@ -94,6 +97,7 @@ export class HexFallScene {
   readonly camera: THREE.PerspectiveCamera;
   private tiles = new Map<string, TileVisual>();
   private players = new Map<string, PlayerInterp>();
+  private playerRoot = new THREE.Group();
   private falling: FallingDebris[] = [];
   private particles: BurstParticle[] = [];
   private sky: ReturnType<typeof buildSkyKingdom>;
@@ -111,42 +115,57 @@ export class HexFallScene {
   fallDelayMs = HEX_FALL_DELAY_MS;
   private layerCount = HEX_LAYER_COUNT;
   private camTarget = new THREE.Vector3(0, 20, 0);
-  private camPos = new THREE.Vector3(0, 160, 220);
+  private camPos = new THREE.Vector3(0, 140, 180);
   /** Offline / local multiplayer: high overview; online keeps follow chase. */
   private overviewCamera = false;
   private tmpColor = new THREE.Color();
   private tmpHsl = { h: 0, s: 0, l: 0 };
+  private tmpWarm = new THREE.Color(0xff8c00);
+  private tmpCyan = new THREE.Color(0x3dbfff);
+  private tmpBlended = new THREE.Vector3();
   private disposed = false;
   private width = 960;
   private height = 600;
-  private particleGeo = new THREE.SphereGeometry(2.2, 6, 5);
+  private particleGeo = new THREE.SphereGeometry(2.0, 5, 4);
   private particleMatPool: THREE.MeshBasicMaterial[] = [];
+  /** Shared rail materials — one draw-style per color, many meshes. */
+  private railMats: THREE.MeshStandardMaterial[] = [];
 
   constructor(canvas: HTMLCanvasElement, width: number, height: number) {
     this.width = width;
     this.height = height;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: width * height < 700_000,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pickPixelRatio(width, height));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMappingExposure = 1.15;
+    // Shadows off — huge win; stick figures use emissive + outlines instead
+    this.renderer.shadowMap.enabled = false;
 
-    this.camera = new THREE.PerspectiveCamera(FOLLOW_FOV, width / height, 2, 2800);
+    this.camera = new THREE.PerspectiveCamera(FOLLOW_FOV, width / height, 2, 900);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
 
     this.sky = buildSkyKingdom(this.scene);
+    this.tileRoot.frustumCulled = false;
+    this.playerRoot.name = 'players';
+    this.playerRoot.renderOrder = 10;
     this.scene.add(this.tileRoot);
     this.scene.add(this.railRoot);
+    this.scene.add(this.playerRoot);
     this.buildRails();
+  }
+
+  private pickPixelRatio(width: number, height: number): number {
+    const area = width * height;
+    const cap = area > 1_200_000 ? 1.15 : area > 700_000 ? 1.35 : 1.5;
+    return Math.min(window.devicePixelRatio || 1, cap);
   }
 
   resize(width: number, height: number) {
@@ -154,6 +173,7 @@ export class HexFallScene {
     this.height = height;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.pickPixelRatio(width, height));
     this.renderer.setSize(width, height, false);
   }
 
@@ -202,28 +222,25 @@ export class HexFallScene {
         vis.warnSeen = true;
         if (!this.lastFalling.has(t.key)) {
           this.lastFalling.add(t.key);
-          this.burst(t.x, t.y, t.layer, 0xffd200, 8);
+          this.burst(t.x, t.y, t.layer, 0xffd200, 4);
           Sfx.pop();
         }
       }
 
       if (!t.solid && (this.lastFalling.has(t.key) || this.knownSolid.has(t.key))) {
         this.spawnFalling(vis);
-        this.burst(t.x, t.y, t.layer, 0xb24bff, 14);
-        this.burst(t.x, t.y, t.layer, 0xff8c00, 8);
-        this.burst(t.x, t.y, t.layer, vis.baseColor.getHex(), 6);
+        this.burst(t.x, t.y, t.layer, 0xb24bff, 6);
+        this.burst(t.x, t.y, t.layer, 0xff8c00, 4);
         this.lastFalling.delete(t.key);
         this.knownSolid.delete(t.key);
-        this.shake = Math.max(this.shake, 0.22);
+        this.shake = Math.max(this.shake, 0.18);
         Sfx.vanish();
         vis.mesh.visible = false;
       }
     }
 
-    // Clear occupancy, then mark stepped-on tiles after player pass
     for (const vis of this.tiles.values()) vis.occupied = false;
 
-    // Remove tiles no longer in snapshot
     for (const [key, vis] of this.tiles) {
       if (!liveKeys.has(key)) {
         vis.mat.dispose();
@@ -233,16 +250,14 @@ export class HexFallScene {
       }
     }
 
-    // Players
     const seen = new Set<string>();
     for (const p of state.players) {
       seen.add(p.id);
       let ip = this.players.get(p.id);
       const layer = p.layer ?? 0;
       const world = simToWorld(p.x, p.y, layer);
-      world.y += TILE_THICKNESS * 0.5;
+      world.y += PLAYER_Y_LIFT;
 
-      // Mark nearest solid tile as occupied for glow
       let best: TileVisual | null = null;
       let bestD = 28;
       for (const vis of this.tiles.values()) {
@@ -258,7 +273,7 @@ export class HexFallScene {
       if (!ip) {
         const fig = new StickFigure(p.color, p.displayName);
         fig.group.position.copy(world);
-        this.scene.add(fig.group);
+        this.playerRoot.add(fig.group);
         ip = {
           id: p.id,
           figure: fig,
@@ -285,16 +300,16 @@ export class HexFallScene {
       const prevLayer = this.lastPlayerLayer.get(p.id) ?? layer;
       if (layer > prevLayer) {
         ip.figure.landSquash();
-        this.shake = Math.max(this.shake, 0.16);
-        this.burst(p.x, p.y, layer, 0xffe86a, 10);
+        this.shake = Math.max(this.shake, 0.14);
+        this.burst(p.x, p.y, layer, 0xffe86a, 5);
         Sfx.land();
       }
       ip.layer = layer;
       this.lastPlayerLayer.set(p.id, layer);
 
       if (this.lastAlive.get(p.id) && !p.alive) {
-        this.burst(p.x, p.y, layer, 0xff3b3b, 16);
-        this.shake = Math.max(this.shake, 0.28);
+        this.burst(p.x, p.y, layer, 0xff3b3b, 8);
+        this.shake = Math.max(this.shake, 0.22);
         Sfx.vanish();
       }
       this.lastAlive.set(p.id, p.alive);
@@ -312,7 +327,6 @@ export class HexFallScene {
     if (this.disposed) return;
     const dt = Math.min(0.05, this.clock.getDelta());
     this.timeAcc += dt;
-    // Advance client-side clock between snapshots for smooth fade
     this.elapsedMs += dt * 1000;
 
     this.sky.update(this.timeAcc, dt);
@@ -321,12 +335,6 @@ export class HexFallScene {
     this.updateParticles(dt);
     this.updatePlayers(dt);
     this.updateCamera(dt);
-
-    const crown = this.sky.root.getObjectByName('victoryCrown');
-    if (crown) {
-      crown.rotation.y = this.timeAcc * 0.6;
-      crown.position.y = 78 + Math.sin(this.timeAcc * 2) * 3;
-    }
 
     this.renderer.render(this.scene, this.camera);
   };
@@ -346,39 +354,53 @@ export class HexFallScene {
       f.mesh.removeFromParent();
     }
     this.falling = [];
-    for (const p of this.particles) p.mesh.removeFromParent();
+    for (const p of this.particles) {
+      p.mesh.removeFromParent();
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      this.particleMatPool.push(mat);
+    }
     this.particles = [];
     this.particleGeo.dispose();
     for (const m of this.particleMatPool) m.dispose();
+    this.particleMatPool = [];
+    for (const m of this.railMats) m.dispose();
+    this.railMats = [];
+    this.railRoot.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh || o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+      }
+    });
+    this.railRoot.clear();
     this.sky.dispose();
+    disposeSharedGeometry();
     this.renderer.dispose();
   }
 
   private createTile(t: TileSnap): TileVisual {
     const baseHex = tilePaletteColor(t.key);
-    // Plastic toy look — clearcoat + low roughness
-    const mat = new THREE.MeshPhysicalMaterial({
+    // Standard (no clearcoat) — major GPU win vs MeshPhysicalMaterial
+    const mat = new THREE.MeshStandardMaterial({
       color: baseHex,
-      roughness: 0.22,
-      metalness: 0.12,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.18,
-      reflectivity: 0.55,
+      roughness: 0.35,
+      metalness: 0.1,
       emissive: baseHex,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.18,
       transparent: true,
       opacity: 1,
     });
     const mesh = new THREE.Mesh(getHexGeometry(), mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = true;
+    mesh.matrixAutoUpdate = true;
 
     const rimMat = new THREE.LineBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.45,
     });
     const rim = new THREE.LineSegments(getHexEdgeGeometry(), rimMat);
+    rim.frustumCulled = true;
     mesh.add(rim);
 
     const pos = simToWorld(t.x, t.y, t.layer);
@@ -406,21 +428,39 @@ export class HexFallScene {
     for (const vis of this.tiles.values()) {
       if (!vis.solid || !vis.mesh.visible) continue;
       const progress = warnProgress(this.elapsedMs, vis.fallingAt, this.fallDelayMs);
+
+      // Hot path: skip heavy HSL when idle & unoccupied
+      if (progress <= 0 && !vis.occupied) {
+        if (vis.mat.opacity !== 1) vis.mat.opacity = 1;
+        if (vis.mat.emissiveIntensity !== 0.18) {
+          vis.mat.color.copy(vis.baseColor);
+          vis.mat.emissive.copy(vis.baseColor);
+          vis.mat.emissiveIntensity = 0.18;
+          vis.rimMat.color.setHex(0xe8f4ff);
+          vis.rimMat.opacity = 0.4;
+        }
+        const baseY = -vis.layer * LAYER_GAP;
+        if (vis.mesh.position.y !== baseY) vis.mesh.position.y = baseY;
+        if (vis.mesh.rotation.x !== 0) {
+          vis.mesh.rotation.x = 0;
+          vis.mesh.rotation.z = 0;
+          vis.mesh.scale.set(1, 1, 1);
+        }
+        continue;
+      }
+
       const w = warnVisual(progress);
 
-      // Dramatic fade: hold color, then desaturate + warm hard near collapse
       this.tmpColor.copy(vis.baseColor);
       this.tmpColor.getHSL(this.tmpHsl);
       this.tmpHsl.s *= 1 - w.desat * 0.82;
       this.tmpHsl.l = THREE.MathUtils.lerp(this.tmpHsl.l, 0.58, w.desat * 0.4);
       this.tmpColor.setHSL(this.tmpHsl.h, this.tmpHsl.s, this.tmpHsl.l);
       if (progress > 0) {
-        const warm = new THREE.Color(0xff8c00);
-        this.tmpColor.lerp(warm, w.urgency * 0.72 + w.soft * 0.22);
+        this.tmpColor.lerp(this.tmpWarm, w.urgency * 0.72 + w.soft * 0.22);
       }
-      // Stepped-on cyan glow (mockup active tile)
       if (vis.occupied && progress <= 0) {
-        this.tmpColor.lerp(new THREE.Color(0x3dbfff), 0.35);
+        this.tmpColor.lerp(this.tmpCyan, 0.35);
       }
       vis.mat.color.copy(this.tmpColor);
 
@@ -429,17 +469,15 @@ export class HexFallScene {
       vis.mat.opacity = w.opacity * (progress > 0 ? 0.68 + pulse * 0.3 : 1);
       vis.mat.emissive.copy(this.tmpColor);
       vis.mat.emissiveIntensity =
-        0.2 +
-        w.soft * 0.4 +
-        w.urgency * (0.5 + pulse * 0.65) +
-        (vis.occupied ? 0.35 + occPulse * 0.35 : 0);
-      vis.mat.clearcoat = 0.85 - w.urgency * 0.35;
+        0.18 +
+        w.soft * 0.35 +
+        w.urgency * (0.45 + pulse * 0.55) +
+        (vis.occupied ? 0.3 + occPulse * 0.3 : 0);
 
-      // Rim catch-light — bright when healthy / occupied, hot when warning
       vis.rimMat.color.setHex(
         progress > 0.55 ? 0xffe86a : vis.occupied ? 0xffffff : 0xe8f4ff
       );
-      vis.rimMat.opacity = 0.4 + (vis.occupied ? 0.35 : 0) + w.urgency * 0.45 + pulse * 0.2;
+      vis.rimMat.opacity = 0.35 + (vis.occupied ? 0.3 : 0) + w.urgency * 0.4 + pulse * 0.15;
 
       const wob =
         progress > 0 ? Math.sin(t * 24 + vis.x * 0.05) * w.wobble * 0.42 : 0;
@@ -453,13 +491,21 @@ export class HexFallScene {
   }
 
   private spawnFalling(vis: TileVisual) {
+    // Cap simultaneous debris meshes
+    if (this.falling.length > 24) {
+      const old = this.falling.shift();
+      if (old) {
+        old.mat.dispose();
+        old.mesh.removeFromParent();
+      }
+    }
     const mat = vis.mat.clone();
     mat.transparent = true;
-    mat.opacity = 0.98;
-    mat.clearcoat = 0.4;
+    mat.opacity = 0.95;
     const mesh = new THREE.Mesh(getHexGeometry(), mat);
     mesh.position.copy(vis.mesh.position);
     mesh.rotation.copy(vis.mesh.rotation);
+    mesh.castShadow = false;
     this.tileRoot.add(mesh);
     this.falling.push({
       mesh,
@@ -472,14 +518,11 @@ export class HexFallScene {
         (Math.random() - 0.5) * 4,
         (Math.random() - 0.5) * 5.5
       ),
-      life: 1.15,
-      maxLife: 1.15,
+      life: 0.9,
+      maxLife: 0.9,
     });
 
-    // Satisfying shard burst
-    this.burst(vis.x, vis.z, vis.layer, vis.baseColor.getHex(), 10);
-    this.burst(vis.x, vis.z, vis.layer, 0xffffff, 6);
-    this.burst(vis.x, vis.z, vis.layer, 0xffd200, 5);
+    this.burst(vis.x, vis.z, vis.layer, vis.baseColor.getHex(), 5);
   }
 
   private updateFalling(dt: number) {
@@ -505,25 +548,28 @@ export class HexFallScene {
   }
 
   private burst(x: number, z: number, layer: number, color: number, count: number) {
+    if (this.particles.length > 60) count = Math.min(count, 2);
     const origin = simToWorld(x, z, layer);
     origin.y += 4;
-    for (let i = 0; i < count; i++) {
+    const n = Math.min(count, 8);
+    for (let i = 0; i < n; i++) {
       let mat = this.particleMatPool.pop();
-      if (!mat) mat = new THREE.MeshBasicMaterial({ transparent: true });
+      if (!mat) mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
       mat.color.setHex(color);
       mat.opacity = 1;
       const mesh = new THREE.Mesh(this.particleGeo, mat);
       mesh.position.copy(origin);
-      mesh.scale.setScalar(0.6 + Math.random() * 0.8);
+      mesh.scale.setScalar(0.55 + Math.random() * 0.7);
+      mesh.frustumCulled = true;
       this.scene.add(mesh);
       const a = Math.random() * Math.PI * 2;
-      const sp = 40 + Math.random() * 90;
+      const sp = 35 + Math.random() * 70;
       this.particles.push({
         mesh,
         vx: Math.cos(a) * sp,
-        vy: 40 + Math.random() * 80,
+        vy: 35 + Math.random() * 60,
         vz: Math.sin(a) * sp,
-        life: 0.45 + Math.random() * 0.35,
+        life: 0.32 + Math.random() * 0.22,
       });
     }
   }
@@ -537,7 +583,7 @@ export class HexFallScene {
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.max(0, p.life * 2);
+      mat.opacity = Math.max(0, p.life * 2.4);
       if (p.life <= 0) {
         p.mesh.removeFromParent();
         this.particleMatPool.push(mat);
@@ -549,11 +595,10 @@ export class HexFallScene {
   private updatePlayers(dt: number) {
     for (const ip of this.players.values()) {
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
-      // Blend target Y with interpolated layer for smooth drops
-      const blended = ip.target.clone();
-      blended.y = -ip.renderLayer * LAYER_GAP + TILE_THICKNESS * 0.5;
+      this.tmpBlended.copy(ip.target);
+      this.tmpBlended.y = -ip.renderLayer * LAYER_GAP + PLAYER_Y_LIFT;
       const speed = Math.hypot(ip.vx, ip.vy);
-      ip.figure.update(dt, blended, ip.vx, ip.vy, speed, ip.alive);
+      ip.figure.update(dt, this.tmpBlended, ip.vx, ip.vy, speed, ip.alive);
     }
   }
 
@@ -568,15 +613,15 @@ export class HexFallScene {
     let shakeY = 0;
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.8);
-      shakeX = (Math.random() - 0.5) * this.shake * 6;
-      shakeY = (Math.random() - 0.5) * this.shake * 4;
+      shakeX = (Math.random() - 0.5) * this.shake * 5;
+      shakeY = (Math.random() - 0.5) * this.shake * 3.5;
     }
 
     this.camera.position.set(this.camPos.x + shakeX, this.camPos.y + shakeY, this.camPos.z);
     this.camera.lookAt(this.camTarget);
   }
 
-  /** High tilted overview — keeps whole island + stacked layers visible (offline). */
+  /** Steeper overview — stack fills frame; players less occluded by hex faces. */
   private updateOverviewCamera(dt: number) {
     const focus = new THREE.Vector3();
     let n = 0;
@@ -585,7 +630,6 @@ export class HexFallScene {
       focus.add(ip.figure.group.position);
       n++;
     }
-    // Anchor on arena center; gently bias toward living players so action stays framed
     const desiredTarget = new THREE.Vector3(
       0,
       -this.layerCount * LAYER_GAP * OVERVIEW_LOOK_Y_FACTOR,
@@ -593,16 +637,18 @@ export class HexFallScene {
     );
     if (n > 0) {
       focus.multiplyScalar(1 / n);
-      desiredTarget.x = focus.x * 0.22;
-      desiredTarget.z = focus.z * 0.22;
+      desiredTarget.x = focus.x * 0.18;
+      desiredTarget.z = focus.z * 0.18;
+      // Bias look slightly upward so stick figures sit above hex tops in frame
+      desiredTarget.y += 12;
     }
     this.camTarget.lerp(desiredTarget, Math.min(1, dt * 2.4));
 
     const extent = HEX_SIZE * Math.sqrt(3) * Math.max(HEX_RADIUS, 4);
-    const orbit = Math.sin(this.timeAcc * 0.08) * 10;
+    const orbit = Math.sin(this.timeAcc * 0.08) * 6;
     const desiredPos = new THREE.Vector3(
       this.camTarget.x + orbit,
-      extent * OVERVIEW_HEIGHT_SCALE,
+      extent * OVERVIEW_HEIGHT_SCALE + this.layerCount * 6,
       this.camTarget.z + extent * OVERVIEW_DIST_SCALE
     );
     this.camPos.lerp(desiredPos, Math.min(1, dt * 1.8));
@@ -629,10 +675,10 @@ export class HexFallScene {
     else focus.set(0, 0, 0);
 
     const desiredTarget = focus.clone();
-    desiredTarget.y += 8;
+    desiredTarget.y += 14;
     this.camTarget.lerp(desiredTarget, Math.min(1, dt * 3.5));
 
-    const orbit = Math.sin(this.timeAcc * 0.18) * 18;
+    const orbit = Math.sin(this.timeAcc * 0.18) * 14;
     const desiredPos = new THREE.Vector3(
       this.camTarget.x + orbit,
       this.camTarget.y + FOLLOW_HEIGHT,
@@ -642,51 +688,61 @@ export class HexFallScene {
   }
 
   private buildRails() {
-    // Chunky yellow/purple/blue safety railing (mockup density)
     const radius = HEX_SIZE * Math.sqrt(3) * (HEX_RADIUS + 0.55);
-    const yellow = new THREE.MeshStandardMaterial({
-      color: 0xffd200,
-      roughness: 0.35,
-      metalness: 0.28,
-      emissive: 0xffa800,
-      emissiveIntensity: 0.28,
+    const barMat = new THREE.MeshStandardMaterial({
+      roughness: 0.42,
+      metalness: 0.18,
+      emissive: 0x221510,
+      emissiveIntensity: 0.12,
     });
-    const purple = new THREE.MeshStandardMaterial({
+    const postMat = new THREE.MeshStandardMaterial({
       color: 0x6b3ab5,
-      roughness: 0.35,
-      metalness: 0.22,
+      roughness: 0.42,
+      metalness: 0.16,
       emissive: 0x3a1a70,
-      emissiveIntensity: 0.32,
-    });
-    const blue = new THREE.MeshStandardMaterial({
-      color: 0x3dbfff,
-      roughness: 0.35,
-      metalness: 0.22,
-      emissive: 0x1a80c0,
       emissiveIntensity: 0.22,
     });
-    const ring = new THREE.Group();
-    const segs = 28;
+    this.railMats = [barMat, postMat];
+
+    // Instanced rail bars + posts — 2 draw calls instead of ~80 meshes
+    const segs = 16;
+    const barGeo = new THREE.BoxGeometry(1, 3.6, 3.6);
+    const postGeo = new THREE.CylinderGeometry(1.5, 1.5, 14, 5);
+    const barInst = new THREE.InstancedMesh(barGeo, barMat, segs);
+    const postInst = new THREE.InstancedMesh(postGeo, postMat, segs);
+    const dummy = new THREE.Object3D();
+    const cYellow = new THREE.Color(0xffd200);
+    const cPurple = new THREE.Color(0x6b3ab5);
+    const cBlue = new THREE.Color(0x3dbfff);
+
     for (let i = 0; i < segs; i++) {
       const a0 = (i / segs) * Math.PI * 2;
       const a1 = ((i + 1) / segs) * Math.PI * 2;
       const mid = (a0 + a1) / 2;
       const len = radius * Math.sin(Math.PI / segs) * 2;
-      const mat = i % 3 === 0 ? yellow : i % 3 === 1 ? purple : blue;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(len * 0.96, 4.2, 4.2), mat);
-      bar.position.set(Math.cos(mid) * radius, 7, Math.sin(mid) * radius);
-      bar.rotation.y = -mid + Math.PI / 2;
-      bar.castShadow = true;
-      ring.add(bar);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 16, 6), purple);
-      post.position.set(Math.cos(a0) * radius, 3, Math.sin(a0) * radius);
-      post.castShadow = true;
-      ring.add(post);
-      // Gold cap
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), yellow);
-      cap.position.set(Math.cos(a0) * radius, 12, Math.sin(a0) * radius);
-      ring.add(cap);
+
+      dummy.position.set(Math.cos(mid) * radius, 6, Math.sin(mid) * radius);
+      dummy.rotation.set(0, -mid + Math.PI / 2, 0);
+      dummy.scale.set(len * 0.96, 1, 1);
+      dummy.updateMatrix();
+      barInst.setMatrixAt(i, dummy.matrix);
+      barInst.setColorAt(i, i % 3 === 0 ? cYellow : i % 3 === 1 ? cPurple : cBlue);
+
+      dummy.position.set(Math.cos(a0) * radius, 2.5, Math.sin(a0) * radius);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(i, dummy.matrix);
     }
-    this.railRoot.add(ring);
+
+    barInst.instanceMatrix.needsUpdate = true;
+    if (barInst.instanceColor) barInst.instanceColor.needsUpdate = true;
+    postInst.instanceMatrix.needsUpdate = true;
+    barInst.castShadow = false;
+    postInst.castShadow = false;
+    barInst.frustumCulled = true;
+    postInst.frustumCulled = true;
+
+    this.railRoot.add(barInst, postInst);
   }
 }
