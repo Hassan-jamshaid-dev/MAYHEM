@@ -33,6 +33,8 @@ export interface SimPlayer {
   maxHp?: number;
   /** Body Swap fixed true/inner identity — never shuffled. */
   trueColor?: string;
+  /** Body Swap: seconds remaining on fire-sword buff (0 = inactive). */
+  fireBuff?: number;
 }
 
 export interface GameEngine {
@@ -67,5 +69,6 @@ export function toPlayerSnapshot(p: SimPlayer): PlayerStateSnapshot {
     hp: p.hp,
     maxHp: p.maxHp,
     trueColor: p.trueColor,
+    fireBuff: p.fireBuff,
   };
 }

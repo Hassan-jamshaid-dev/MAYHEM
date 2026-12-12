@@ -35,6 +35,7 @@ type InterpPlayer = {
   maxHp: number;
   angle: number;
   trueColor?: string;
+  fireBuff?: number;
 };
 
 /**
@@ -159,6 +160,7 @@ export class MayhemGameScene extends Phaser.Scene {
             maxHp: p.maxHp ?? 100,
             angle: p.angle ?? 0,
             cooldown: p.cooldown,
+            fireBuff: p.fireBuff ?? 0,
           }))
         );
         for (const p of state.players) {
@@ -193,6 +195,7 @@ export class MayhemGameScene extends Phaser.Scene {
           maxHp: p.maxHp ?? 100,
           angle: p.angle ?? 0,
           trueColor: p.trueColor,
+          fireBuff: p.fireBuff ?? 0,
         };
         this.players.set(p.id, ip);
         this.lastPlayerLayer.set(p.id, layer);
@@ -225,6 +228,15 @@ export class MayhemGameScene extends Phaser.Scene {
         ip.angle = p.angle ?? ip.angle;
         ip.trueColor = p.trueColor;
         ip.maxHp = p.maxHp ?? ip.maxHp;
+        const prevFire = ip.fireBuff ?? 0;
+        const nextFire = p.fireBuff ?? 0;
+        if (state.gameId === 'body_swap' && prevFire <= 0 && nextFire > 0) {
+          this.bodySwapWorld.onFirePickup(p.x, p.y);
+          this.shake = Math.max(this.shake, 0.18);
+          this.burst(p.x, p.y, 0xff8c00, 14);
+          Sfx.pop();
+        }
+        ip.fireBuff = nextFire;
         const hp = p.hp ?? ip.hp;
         if (state.gameId === 'body_swap') {
           const prevHp = this.lastHp.get(p.id) ?? hp;
@@ -391,7 +403,7 @@ export class MayhemGameScene extends Phaser.Scene {
       case 'hideout':
         return '#1A2A6C';
       case 'body_swap':
-        return '#2ECC71';
+        return '#5EC8FF';
       default:
         return '#5EC8FF';
     }
@@ -823,6 +835,21 @@ export class MayhemGameScene extends Phaser.Scene {
     const swordRange = (this.state!.entities.swordRange as number) || 54;
     const shufflesDone = (this.state!.entities.shufflesDone as number) || 0;
     const shufflesTotal = (this.state!.entities.shufflesTotal as number) || 3;
+    const boards =
+      (this.state!.entities.boards as Array<{
+        id: string;
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+      }>) || [];
+    const bubbles =
+      (this.state!.entities.bubbles as Array<{
+        id: string;
+        x: number;
+        y: number;
+        r: number;
+      }>) || [];
     const dt = Math.min(0.05, this.game.loop.delta / 1000);
 
     this.bodySwapWorld.draw({
@@ -837,6 +864,8 @@ export class MayhemGameScene extends Phaser.Scene {
       arena,
       swordRange,
       players: [...this.players.values()],
+      boards,
+      bubbles,
       localIds: this.localIds,
       shuffleBanner: this.shuffleBanner,
       shufflesDone,

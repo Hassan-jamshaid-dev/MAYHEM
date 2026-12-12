@@ -5,6 +5,8 @@ import { HexFallScene } from './HexFallScene';
 interface Props {
   state: GameStateSnapshot | null;
   localPlayerIds?: string[];
+  /** Offline local multiplayer: high overview camera for all players on one screen. */
+  overviewCamera?: boolean;
   width?: number;
   height?: number;
 }
@@ -16,6 +18,7 @@ interface Props {
 export default function HexFall3D({
   state,
   localPlayerIds = [],
+  overviewCamera = false,
   width = 960,
   height = 600,
 }: Props) {
@@ -32,6 +35,7 @@ export default function HexFall3D({
     const scene = new HexFallScene(canvas, width, height);
     sceneRef.current = scene;
     scene.setLocalPlayers(localPlayerIds);
+    scene.setOverviewCamera(overviewCamera);
 
     const loop = () => {
       scene.tick();
@@ -62,6 +66,10 @@ export default function HexFall3D({
   useEffect(() => {
     sceneRef.current?.setLocalPlayers(localPlayerIds);
   }, [localPlayerIds]);
+
+  useEffect(() => {
+    sceneRef.current?.setOverviewCamera(overviewCamera);
+  }, [overviewCamera]);
 
   useEffect(() => {
     if (state && sceneRef.current) {

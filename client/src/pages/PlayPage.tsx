@@ -124,7 +124,11 @@ export default function PlayPage() {
           }`}
         >
           {isHexFall ? (
-            <HexFall3D state={state} localPlayerIds={localIds} />
+            <HexFall3D
+              state={state}
+              localPlayerIds={localIds}
+              overviewCamera={session.playMode === 'offline'}
+            />
           ) : (
             <PhaserGame state={state} localPlayerIds={localIds} />
           )}

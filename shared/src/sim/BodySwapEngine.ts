@@ -1,16 +1,27 @@
 import {
   BODY_SWAP_ARENA_H,
   BODY_SWAP_ARENA_W,
+  BODY_SWAP_BOARDS,
+  BODY_SWAP_BUBBLE_MAX,
+  BODY_SWAP_BUBBLE_RADIUS,
+  BODY_SWAP_BUBBLE_SPAWN_INITIAL_DELAY_SEC,
+  BODY_SWAP_BUBBLE_SPAWN_INTERVAL_SEC,
   BODY_SWAP_COOLDOWN_SEC,
   BODY_SWAP_DAMAGE_PER_SEC,
+  BODY_SWAP_FIRE_BUFF_DURATION_SEC,
+  BODY_SWAP_FIRE_DAMAGE_MULT,
   BODY_SWAP_MAX_HP,
   BODY_SWAP_PLAYER_RADIUS,
   BODY_SWAP_SHUFFLE_AT_FRAC,
   BODY_SWAP_SPEED,
   BODY_SWAP_SWORD_RANGE,
+  boardBlocksSegment,
   bodySwapSpawns,
   clampToArena,
+  pickBubbleSpawn,
+  resolveBoardCollisions,
   shuffleOuterColors,
+  type BodySwapBubble,
 } from '../games/bodySwap';
 import type { GameStateSnapshot, PlayerInput, RoomPhase } from '../types';
 import { createEmptyInput } from '../messages';
@@ -18,12 +29,14 @@ import type { GameEngine, SimPlayer } from './types';
 import { toPlayerSnapshot } from './types';
 
 /**
- * BODY SWAP — lanky sword duel with identity chaos.
+ * BODY SWAP — lanky sword duel in a floating sky-party arena.
  *
  * Win rule (last standing preferred):
- * - Eliminate foes via continuous sword-range tick damage (DoT while arcs overlap).
- * - Last player with HP > 0 wins.
- * - If the timer ends with multiple alive, highest remaining HP wins (ties → earlier place by score/id).
+ * - Eliminate foes via sword-range tick damage (directional DoT while arcs overlap).
+ * - Wooden boards block movement (cover) and block sword LOS.
+ * - Fire bubbles: pickup → fire swords for BODY_SWAP_FIRE_BUFF_DURATION_SEC (10s),
+ *   dealing BODY_SWAP_FIRE_DAMAGE_MULT (2×) outgoing tick damage. Buff clears on death.
+ * - Last player with HP > 0 wins; timer end → highest HP.
  *
  * Colors:
  * - `trueColor` is fixed at init (inner identity).
@@ -44,6 +57,10 @@ export class BodySwapEngine implements GameEngine {
   private shufflesDone = 0;
   /** Seconds remaining to show "COLORS SHUFFLED!" banner (synced via snapshot). */
   private shuffleFlash = 0;
+  private bubbles: BodySwapBubble[] = [];
+  private bubbleSpawnTimer = BODY_SWAP_BUBBLE_SPAWN_INITIAL_DELAY_SEC;
+  private bubbleSeq = 0;
+  private matchElapsed = 0;
 
   init(players: SimPlayer[], seed: number, durationSec: number): void {
     this.seed = seed;
@@ -58,9 +75,9 @@ export class BodySwapEngine implements GameEngine {
       cooldown: 0,
       hp: BODY_SWAP_MAX_HP,
       maxHp: BODY_SWAP_MAX_HP,
-      // Outer starts matching true identity; only outer will shuffle later.
       trueColor: p.color,
       color: p.color,
+      fireBuff: 0,
     }));
     this.timeLeft = durationSec;
     this.finished = false;
@@ -68,16 +85,21 @@ export class BodySwapEngine implements GameEngine {
     this.placeCounter = 0;
     this.shufflesDone = 0;
     this.shuffleFlash = 0;
+    this.bubbles = [];
+    this.bubbleSpawnTimer = BODY_SWAP_BUBBLE_SPAWN_INITIAL_DELAY_SEC;
+    this.bubbleSeq = 0;
+    this.matchElapsed = 0;
     const spawns = bodySwapSpawns(this.players.length);
     this.players.forEach((p, i) => {
-      p.x = spawns[i].x;
-      p.y = spawns[i].y;
+      let x = spawns[i].x;
+      let y = spawns[i].y;
+      const cleared = resolveBoardCollisions(x, y, BODY_SWAP_PLAYER_RADIUS);
+      const clamped = clampToArena(cleared.x, cleared.y, BODY_SWAP_PLAYER_RADIUS);
+      p.x = clamped.x;
+      p.y = clamped.y;
       p.vx = 0;
       p.vy = 0;
-      p.angle = Math.atan2(
-        BODY_SWAP_ARENA_H / 2 - p.y,
-        BODY_SWAP_ARENA_W / 2 - p.x
-      );
+      p.angle = Math.atan2(BODY_SWAP_ARENA_H / 2 - p.y, BODY_SWAP_ARENA_W / 2 - p.x);
     });
   }
 
@@ -94,11 +116,14 @@ export class BodySwapEngine implements GameEngine {
   update(dt: number): void {
     if (this.finished) return;
     this.timeLeft = Math.max(0, this.timeLeft - dt);
+    this.matchElapsed += dt;
     if (this.shuffleFlash > 0) {
       this.shuffleFlash = Math.max(0, this.shuffleFlash - dt);
     }
 
     this.maybeShuffleColors();
+    this.tickFireBuffs(dt);
+    this.updateBubbles(dt);
 
     for (const p of this.players) {
       if (!p.alive) continue;
@@ -120,7 +145,8 @@ export class BodySwapEngine implements GameEngine {
         p.vx = 0;
         p.vy = 0;
       }
-      const c = clampToArena(p.x, p.y, BODY_SWAP_PLAYER_RADIUS);
+      const cleared = resolveBoardCollisions(p.x, p.y, BODY_SWAP_PLAYER_RADIUS);
+      const c = clampToArena(cleared.x, cleared.y, BODY_SWAP_PLAYER_RADIUS);
       p.x = c.x;
       p.y = c.y;
     }
@@ -146,6 +172,46 @@ export class BodySwapEngine implements GameEngine {
 
     const alive = this.players.filter((x) => x.alive);
     if (alive.length <= 1 || this.timeLeft <= 0) this.finish();
+  }
+
+  private tickFireBuffs(dt: number) {
+    for (const p of this.players) {
+      if (!p.fireBuff || p.fireBuff <= 0) {
+        p.fireBuff = 0;
+        continue;
+      }
+      p.fireBuff = Math.max(0, p.fireBuff - dt);
+    }
+  }
+
+  private updateBubbles(dt: number) {
+    // Pickup
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      const b = this.bubbles[i];
+      for (const p of this.players) {
+        if (!p.alive) continue;
+        if (Math.hypot(p.x - b.x, p.y - b.y) <= BODY_SWAP_BUBBLE_RADIUS + BODY_SWAP_PLAYER_RADIUS * 0.65) {
+          p.fireBuff = BODY_SWAP_FIRE_BUFF_DURATION_SEC;
+          this.bubbles.splice(i, 1);
+          break;
+        }
+      }
+    }
+
+    // Spawn
+    if (this.bubbles.length >= BODY_SWAP_BUBBLE_MAX) return;
+    this.bubbleSpawnTimer -= dt;
+    if (this.bubbleSpawnTimer > 0) return;
+    this.bubbleSpawnTimer = BODY_SWAP_BUBBLE_SPAWN_INTERVAL_SEC * (0.75 + (this.bubbleSeq % 5) * 0.05);
+    const pos = pickBubbleSpawn(this.seed, 9000 + this.bubbleSeq * 17 + Math.floor(this.matchElapsed * 10), this.bubbles);
+    if (!pos) return;
+    this.bubbleSeq += 1;
+    this.bubbles.push({
+      id: `fb${this.bubbleSeq}`,
+      x: pos.x,
+      y: pos.y,
+      r: BODY_SWAP_BUBBLE_RADIUS,
+    });
   }
 
   /** Fire exactly 3 outer-color redistributions at scheduled fractions of the match. */
@@ -183,7 +249,6 @@ export class BodySwapEngine implements GameEngine {
         me.y = best.y;
         best.x = tx;
         best.y = ty;
-        // Swap facing so swords don't feel stuck mid-clash after teleport.
         const ta = me.angle;
         me.angle = best.angle;
         best.angle = ta;
@@ -193,7 +258,10 @@ export class BodySwapEngine implements GameEngine {
     this.pendingSwap.clear();
   }
 
-  /** Mutual DoT while two living fighters are within sword clash range. */
+  /**
+   * Directional DoT: each fighter deals BODY_SWAP_DAMAGE_PER_SEC (× fire mult)
+   * to foes in sword range with clear LOS (boards block).
+   */
   private applySwordTickDamage(dt: number) {
     const alive = this.players.filter((p) => p.alive);
     const damage = new Map<string, number>();
@@ -203,9 +271,12 @@ export class BodySwapEngine implements GameEngine {
         const b = alive[j];
         const dist = Math.hypot(a.x - b.x, a.y - b.y);
         if (dist > BODY_SWAP_SWORD_RANGE) continue;
-        const tick = BODY_SWAP_DAMAGE_PER_SEC * dt;
-        damage.set(a.id, (damage.get(a.id) || 0) + tick);
-        damage.set(b.id, (damage.get(b.id) || 0) + tick);
+        if (boardBlocksSegment(a.x, a.y, b.x, b.y)) continue;
+        const base = BODY_SWAP_DAMAGE_PER_SEC * dt;
+        const aMult = (a.fireBuff ?? 0) > 0 ? BODY_SWAP_FIRE_DAMAGE_MULT : 1;
+        const bMult = (b.fireBuff ?? 0) > 0 ? BODY_SWAP_FIRE_DAMAGE_MULT : 1;
+        damage.set(b.id, (damage.get(b.id) || 0) + base * aMult);
+        damage.set(a.id, (damage.get(a.id) || 0) + base * bMult);
       }
     }
     for (const p of alive) {
@@ -224,6 +295,7 @@ export class BodySwapEngine implements GameEngine {
     p.hp = 0;
     p.vx = 0;
     p.vy = 0;
+    p.fireBuff = 0;
     this.placeCounter += 1;
     p.place = this.players.length - this.placeCounter + 1;
     p.score = 0;
@@ -231,7 +303,6 @@ export class BodySwapEngine implements GameEngine {
 
   private finish() {
     this.finished = true;
-    // Survivors ranked by remaining HP (highest first). Eliminated already have places.
     const survivors = this.players
       .filter((p) => p.alive)
       .sort((a, b) => (b.hp ?? 0) - (a.hp ?? 0) || a.id.localeCompare(b.id));
@@ -275,6 +346,12 @@ export class BodySwapEngine implements GameEngine {
         shufflesDone: this.shufflesDone,
         shufflesTotal: BODY_SWAP_SHUFFLE_AT_FRAC.length,
         shuffleFlash: this.shuffleFlash,
+        boards: BODY_SWAP_BOARDS.map((b) => ({ ...b })),
+        bubbles: this.bubbles.map((b) => ({ ...b })),
+        fireBuffDuration: BODY_SWAP_FIRE_BUFF_DURATION_SEC,
+        fireDamageMult: BODY_SWAP_FIRE_DAMAGE_MULT,
+        bubbleRadius: BODY_SWAP_BUBBLE_RADIUS,
+        moveSpeed: BODY_SWAP_SPEED,
       },
     };
   }

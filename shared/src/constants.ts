@@ -71,6 +71,21 @@ export const BODY_SWAP_SWORD_RANGE = 54;
  * True/inner identity color never changes — only the painted outer look swaps.
  */
 export const BODY_SWAP_SHUFFLE_AT_FRAC = [0.22, 0.48, 0.74] as const;
+/**
+ * Fire-bubble buff duration (seconds). Cleared on death.
+ * Synced via player `fireBuff` remaining time in snapshots.
+ */
+export const BODY_SWAP_FIRE_BUFF_DURATION_SEC = 10;
+/** Outgoing sword tick damage multiplier while fire buff is active. */
+export const BODY_SWAP_FIRE_DAMAGE_MULT = 2;
+/** Pickup radius for fire bubbles. */
+export const BODY_SWAP_BUBBLE_RADIUS = 18;
+/** Max concurrent fire bubbles in the arena. */
+export const BODY_SWAP_BUBBLE_MAX = 2;
+/** Mean seconds between bubble spawn attempts while under max. */
+export const BODY_SWAP_BUBBLE_SPAWN_INTERVAL_SEC = 9;
+/** Delay before the first bubble can appear each match. */
+export const BODY_SWAP_BUBBLE_SPAWN_INITIAL_DELAY_SEC = 4;
 
 export const HEX_FALL_DURATION_SEC = 90;
 export const BUMPER_DURATION_SEC = 90;

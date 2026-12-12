@@ -28,12 +28,13 @@ export function warnProgress(elapsedMs: number, fallingAt: number | null, fallDe
 
 /** Map warn progress → visual intensity (desaturate / opacity / pulse amp). */
 export function warnVisual(t: number) {
-  // Hold soft until ~25%, then ramp hard so players can read the danger.
-  const soft = t < 0.25 ? t * 0.35 : 0.25 * 0.35 + ((t - 0.25) / 0.75) * 0.9;
-  const urgency = Math.min(1, Math.max(0, (t - 0.55) / 0.45));
-  const opacity = 1 - soft * 0.42 - urgency * 0.18;
-  const desat = soft * 0.55 + urgency * 0.35;
-  const pulse = soft * 0.45 + urgency * 0.9;
-  const wobble = soft * 0.8 + urgency * 2.2;
+  // Ease-in-out: soft read early, then a steep theatrical collapse ramp.
+  const eased = t * t * (3 - 2 * t);
+  const soft = t < 0.2 ? t * 0.4 : 0.2 * 0.4 + ((t - 0.2) / 0.8) * 0.95;
+  const urgency = Math.min(1, Math.max(0, (t - 0.48) / 0.52));
+  const opacity = 1 - soft * 0.38 - urgency * 0.28 - eased * 0.08;
+  const desat = soft * 0.5 + urgency * 0.45;
+  const pulse = soft * 0.5 + urgency * 1.05;
+  const wobble = soft * 0.9 + urgency * 2.6;
   return { soft, urgency, opacity, desat, pulse, wobble };
 }

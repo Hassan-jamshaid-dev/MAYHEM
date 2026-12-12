@@ -1,9 +1,14 @@
 import type { Vec2 } from '../types';
 
-/** Flat-top hex size in world units (center → vertex). */
+/** Flat-top hex size in world units (center → vertex) — layout spacing between tile centers. */
 export const HEX_SIZE = 38;
-/** Axial radius of the playable hexagon (cols/rows = 2R+1). Was 3 (7×7). */
-export const HEX_RADIUS = 5;
+/**
+ * Visual tile fill of the cell (circumradius = HEX_SIZE * fill).
+ * Lower = wider gutter between hexes. Was ~0.92 (near edge-to-edge).
+ */
+export const HEX_TILE_FILL = 0.72;
+/** Axial radius of the playable hexagon (cols/rows = 2R+1). Was 5. */
+export const HEX_RADIUS = 7;
 export const HEX_ROWS = HEX_RADIUS * 2 + 1;
 export const HEX_COLS = HEX_RADIUS * 2 + 1;
 /** Time from step → tile vanishes. Longer so tiles feel fair, not sluggish. */
@@ -13,9 +18,13 @@ export const HEX_LAYER_COUNT = 4;
 /** Vertical world gap between layer centers (sim is 2D; client maps this to foreshortening). */
 export const HEX_LAYER_SPACING = 70;
 export const HEX_PLAYER_RADIUS = 14;
-export const HEX_MOVE_SPEED = 180;
+/**
+ * Horizontal move speed (units/sec).
+ * Was 180 (too zippy) → 120 (sluggish) → 148 sweet spot for party pacing.
+ */
+export const HEX_MOVE_SPEED = 148;
 /** How close a player must be to a tile center to count as supported. */
-export const HEX_SUPPORT_RADIUS = HEX_SIZE * 0.9;
+export const HEX_SUPPORT_RADIUS = HEX_SIZE * HEX_TILE_FILL * 0.95;
 
 /** Flat-top hex axial layout helpers */
 export function hexToPixel(q: number, r: number, size = HEX_SIZE): Vec2 {

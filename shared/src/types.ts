@@ -123,6 +123,8 @@ export interface PlayerStateSnapshot {
    * Clients must only surface this for the local player — never spoil others' IDs in UI.
    */
   trueColor?: string;
+  /** Body Swap: seconds remaining on fire-sword buff (0 = inactive). */
+  fireBuff?: number;
 }
 
 export interface GameStateSnapshot {
