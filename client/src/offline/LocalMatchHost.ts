@@ -184,7 +184,8 @@ export class LocalMatchHost {
   }
 
   private step() {
-    // Poll held keys every tick — continuous move while direction keys stay down.
+    // Sanity: poll held-key Set every sim tick (not keydown impulses).
+    // Split bindings → continuous move for all seats while keys stay down.
     if (this.heldKeys && this.phase === 'playing') {
       const inputs = readOfflineInputs(this.heldKeys);
       for (const [pid, input] of Object.entries(inputs)) {

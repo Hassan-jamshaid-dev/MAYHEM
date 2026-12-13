@@ -154,8 +154,12 @@ export default function PlayPage() {
         ...playHandlers,
         onLobby: () => undefined,
       });
+      // Bind held-key Set as soon as handlers attach (avoid race with start()).
+      if (session?.playMode === 'offline') {
+        offline.setHeldKeys(keys.current);
+      }
     }
-  }, [navigate, patchSession]);
+  }, [navigate, patchSession, session?.playMode, keys]);
 
   useKeyboardInput(
     (input) => {
@@ -164,7 +168,7 @@ export default function PlayPage() {
     session?.playMode === 'online'
   );
 
-  // Offline: host polls this Set every sim tick (continuous hold movement).
+  // Offline: keep host pointed at the live held-key Set (polled every sim step).
   useEffect(() => {
     if (session?.playMode !== 'offline' || !matchBridge.offline) return;
     matchBridge.offline.setHeldKeys(keys.current);

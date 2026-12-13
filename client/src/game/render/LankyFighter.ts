@@ -62,8 +62,8 @@ function joint(a: Pt, b: Pt, bend: number, side: number): Pt {
   return { x: mx + nx, y: my + ny };
 }
 
-/** Volumetric capsule limb — outline + fill + highlight for toy plastic read. */
-function drawCapsuleLimb(
+/** Thin stick limb with crisp outline — Stickman Party silhouette. */
+function drawStickLimb(
   g: Phaser.GameObjects.Graphics,
   pts: Pt[],
   width: number,
@@ -71,37 +71,25 @@ function drawCapsuleLimb(
   outline = 0x111111
 ) {
   if (pts.length < 2) return;
-  const hi = lighten(fill, 0.35);
-  const sh = darken(fill, 0.22);
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
-    g.lineStyle(width + 4.2, outline, 1);
+    g.lineStyle(width + 3.2, outline, 1);
     g.lineBetween(a.x, a.y, b.x, b.y);
     g.lineStyle(width, fill, 1);
     g.lineBetween(a.x, a.y, b.x, b.y);
-    g.lineStyle(width * 0.38, hi, 0.55);
-    g.lineBetween(a.x - 1.2, a.y - 1.4, b.x - 1.2, b.y - 1.4);
   }
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    const r = i === 0 || i === pts.length - 1 ? width * 0.62 : width * 0.58;
+  for (const p of pts) {
     g.fillStyle(outline, 1);
-    g.fillCircle(p.x, p.y, r + 1.8);
+    g.fillCircle(p.x, p.y, width * 0.55 + 1.4);
     g.fillStyle(fill, 1);
-    g.fillCircle(p.x, p.y, r);
-    g.fillStyle(hi, 0.45);
-    g.fillCircle(p.x - r * 0.28, p.y - r * 0.3, r * 0.35);
-    if (i > 0 && i < pts.length - 1) {
-      g.fillStyle(sh, 0.25);
-      g.fillCircle(p.x + r * 0.2, p.y + r * 0.25, r * 0.3);
-    }
+    g.fillCircle(p.x, p.y, width * 0.55);
   }
 }
 
 /**
- * Fall Guys / Stumble Guys energy: chunky bean-lanky fighters that
- * hover/float (no foot-run gait) with readable sword arcs + fire buffs.
+ * Stickman Party ninja: thin silhouettes, headbands, sash accents,
+ * cartoon swords with playful arcs. Float / run / idle / land / fall reads.
  */
 export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDrawOpts) {
   const {
@@ -124,61 +112,62 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
   const sx = 2 - squash;
   const baseCol = hexColor(color);
   const col = hitFlash > 0.05 ? 0xffffff : baseCol;
-  const r = 16;
-  const limbW = Math.max(5.4, r * 0.48);
+  const accent = darken(baseCol, 0.28);
+  const sash = lighten(baseCol, 0.18);
+  const r = 13;
+  const limbW = 3.6;
   const facing = Math.cos(angle) >= 0 ? 1 : -1;
-  // Float intensity from speed — soft hover, not a run cycle.
-  const float = Math.min(1.55, speed * 0.055);
+  const float = Math.min(1.6, speed * 0.055);
   const moving = anim === 'walk' || anim === 'attack' || float > 0.16;
   const attacking = anim === 'attack' || anim === 'hit';
-  const hoverPhase = time * (moving ? 5.2 + float * 2.4 : 2.6);
-  const driftPhase = time * (moving ? 3.4 + float * 1.2 : 1.6);
-  const breathe = Math.sin(time * 2.6) * (moving ? 1.1 : 2.2);
-  const hitLean = attacking ? Math.sin(Math.min(1, hitFlash * 4 + 0.3) * Math.PI) * 12 * facing : 0;
+  const landing = squash < 0.92 && !moving && anim !== 'dead';
+  const hoverPhase = time * (moving ? 6.2 + float * 2.6 : 2.8);
+  const stridePhase = time * (moving ? 9.5 + float * 2.2 : 2.2);
+  const breathe = Math.sin(time * 2.8) * (moving ? 0.8 : 1.8);
+  const hitLean = attacking ? Math.sin(Math.min(1, hitFlash * 4 + 0.3) * Math.PI) * 14 * facing : 0;
   const death = Phaser.Math.Clamp(deathT, 0, 1);
-  const fallRot = death * (facing >= 0 ? 1.2 : -1.2);
-  const fallDrop = death * 20;
+  const fallRot = death * (facing >= 0 ? 1.35 : -1.35);
+  const fallDrop = death * 22;
 
   const cosR = Math.cos(fallRot);
   const sinR = Math.sin(fallRot);
-  // Lift the whole figure off the ground while hovering.
-  const hoverLift = moving ? 7 + float * 5 + Math.sin(hoverPhase) * (3.2 + float * 2.2) : breathe * 0.35;
-  const driftX = moving ? Math.sin(driftPhase * 0.85) * (1.6 + float * 1.4) : Math.sin(time * 1.2) * 0.6;
+  const hoverLift = moving
+    ? 8 + float * 5.5 + Math.sin(hoverPhase) * (3.4 + float * 2.4)
+    : landing
+      ? 2 + breathe * 0.2
+      : 4 + breathe * 0.45;
+  const driftX = moving ? Math.sin(hoverPhase * 0.7) * (1.8 + float * 1.5) : Math.sin(time * 1.3) * 0.5;
   const xf = (lx: number, ly: number): Pt => {
     const dx = lx + driftX;
     const dy = ly + fallDrop - hoverLift;
     return {
-      x: x + dx * cosR - dy * sinR + hitLean * 0.15,
+      x: x + dx * cosR - dy * sinR + hitLean * 0.12,
       y: y + dx * sinR + dy * cosR,
     };
   };
 
-  const torsoBob = moving ? Math.sin(hoverPhase) * (2.8 + float * 1.8) : breathe;
-  const hipLocal = { x: 0, y: r * 0.22 * sy + torsoBob };
-  const shoulderLocal = { x: hitLean * 0.05, y: -r * 0.68 * sy + torsoBob - breathe * 0.35 };
-  const headLocal = { x: hitLean * 0.08, y: -r * 1.48 * sy + torsoBob - breathe * 0.55 };
+  const torsoBob = moving ? Math.sin(hoverPhase) * (2.2 + float * 1.6) : breathe * 0.6;
+  const hipLocal = { x: 0, y: r * 0.35 * sy + torsoBob };
+  const shoulderLocal = { x: hitLean * 0.04, y: -r * 0.55 * sy + torsoBob - breathe * 0.25 };
+  const headLocal = { x: hitLean * 0.06, y: -r * 1.38 * sy + torsoBob - breathe * 0.4 };
 
   const hip = xf(hipLocal.x, hipLocal.y);
   const shoulder = xf(shoulderLocal.x, shoulderLocal.y);
   const head = xf(headLocal.x, headLocal.y);
 
-  // Belly mass (bean silhouette between hip/shoulder)
-  const belly = xf(hitLean * 0.03, (hipLocal.y + shoulderLocal.y) * 0.55);
-
-  // Dangling float legs — soft pendulum, no stride / foot plant.
-  const dangle = moving ? Math.sin(hoverPhase * 0.9) * (5 + float * 4) : Math.sin(time * 1.4) * 2.2;
-  const tuck = moving ? 0.88 : 1;
-  const legLen = r * 1.78 * sy * tuck * (1 - death * 0.25);
-  const footLY = hipLocal.y + legLen;
+  // Float-run legs: light stride while hovering (not ground plant)
+  const stride = moving ? Math.sin(stridePhase) * (10 + float * 6) : Math.sin(time * 1.5) * 2.2;
+  const tuck = moving ? 0.92 : 1;
+  const legLen = r * 1.55 * sy * tuck * (1 - death * 0.28);
   const footLTarget = {
-    x: -r * 0.42 * sx + dangle * 0.35 + hitLean * 0.02,
-    y: footLY + Math.abs(dangle) * 0.04 + (moving ? 2 + float * 1.5 : 0),
+    x: -r * 0.28 * sx + stride * 0.55 + hitLean * 0.02,
+    y: hipLocal.y + legLen + Math.abs(stride) * 0.05 + (moving ? 1.5 : 0),
   };
   const footRTarget = {
-    x: r * 0.42 * sx - dangle * 0.35 + hitLean * 0.02,
-    y: footLY + Math.abs(dangle) * 0.04 + (moving ? 2.4 + float * 1.2 : 0),
+    x: r * 0.28 * sx - stride * 0.55 + hitLean * 0.02,
+    y: hipLocal.y + legLen + Math.abs(stride) * 0.05 + (moving ? 1.8 : 0),
   };
-  const kneeBend = 14 + float * 4 + (moving ? 6 : 3);
+  const kneeBend = 8 + float * 3 + (moving ? 5 : 2);
   const kneeL = joint(hipLocal, footLTarget, kneeBend, -1);
   const kneeR = joint(hipLocal, footRTarget, kneeBend, 1);
   const footL = xf(footLTarget.x, footLTarget.y);
@@ -186,35 +175,35 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
   const kL = xf(kneeL.x, kneeL.y);
   const kR = xf(kneeR.x, kneeR.y);
 
-  const armSwing = moving ? Math.sin(driftPhase + Math.PI * 0.5) * (6 + float * 5) : Math.sin(time * 1.7) * 4.5;
-  const armLen = r * 1.62;
-  const slashBoost = attacking ? 1.35 : 1;
+  const armSwing = moving ? Math.sin(stridePhase + Math.PI) * (7 + float * 5) : Math.sin(time * 1.8) * 3.5;
+  const armLen = r * 1.35;
+  const slashBoost = attacking ? 1.45 : 1;
   const backHandLocal = {
-    x: -facing * (r * 1.1 * sx) + armSwing * 0.18,
-    y: shoulderLocal.y + armLen * 0.74 + armSwing * 0.22,
+    x: -facing * (r * 0.95 * sx) + armSwing * 0.22,
+    y: shoulderLocal.y + armLen * 0.78 + armSwing * 0.18,
   };
   const swordHandLocal = {
-    x: facing * (r * 1.35 * sx + 3) - armSwing * 0.1 * slashBoost,
+    x: facing * (r * 1.15 * sx + 2) - armSwing * 0.12 * slashBoost,
     y:
       shoulderLocal.y +
-      armLen * 0.38 -
-      armSwing * 0.28 * slashBoost -
-      (attacking ? 10 : 0),
+      armLen * 0.32 -
+      armSwing * 0.32 * slashBoost -
+      (attacking ? 12 : 0),
   };
-  const elbowBend = 12 + float * 3;
+  const elbowBend = 7 + float * 2;
   const elbowBack = joint(shoulderLocal, backHandLocal, elbowBend, -facing);
-  const elbowSword = joint(shoulderLocal, swordHandLocal, elbowBend + 3, facing);
+  const elbowSword = joint(shoulderLocal, swordHandLocal, elbowBend + 2, facing);
   const backHand = xf(backHandLocal.x, backHandLocal.y);
   const swordHand = xf(swordHandLocal.x, swordHandLocal.y);
   const eBack = xf(elbowBack.x, elbowBack.y);
   const eSword = xf(elbowSword.x, elbowSword.y);
 
-  // Individual blade ≈ arm length — held from the sword hand only (never spans to foe).
-  const bladeLen = armLen;
-  const slash = Math.sin(time * (moving ? 12 : 6.5) + (attacking ? 2.4 : 0)) * slashBoost;
+  // Cartoon blade — playful arc from sword hand
+  const bladeLen = armLen * 1.15;
+  const slash = Math.sin(time * (moving ? 14 : 7) + (attacking ? 2.8 : 0)) * slashBoost;
   const tipLocal = {
-    x: swordHandLocal.x + facing * (bladeLen * 0.9 + slash * 4),
-    y: swordHandLocal.y - bladeLen * 0.42 + slash * 2.5 + (attacking ? -8 : 0),
+    x: swordHandLocal.x + facing * (bladeLen * 0.95 + slash * 5),
+    y: swordHandLocal.y - bladeLen * 0.48 + slash * 3 + (attacking ? -10 : 0),
   };
   const tip = xf(tipLocal.x, tipLocal.y);
   if (opts.outSwordTip) {
@@ -222,71 +211,79 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
     opts.outSwordTip.y = tip.y;
   }
 
-  // Soft hover shadow — shrinks/fades as they lift (not foot-plant dust).
-  const shadowScale = moving ? 0.72 - float * 0.08 : 1;
-  g.fillStyle(0x000000, (moving ? 0.18 : 0.3) * (1 - death * 0.5));
+  // Soft float shadow — shrinks as they lift
+  const shadowScale = moving ? 0.68 - float * 0.1 : landing ? 1.05 : 0.92;
+  g.fillStyle(0x000000, (moving ? 0.16 : 0.26) * (1 - death * 0.55));
   g.fillEllipse(
-    x + hitLean * 0.2 + driftX * 0.3,
-    y + r * 1.78 - death * 4,
-    r * 1.85 * sx * shadowScale,
-    r * 0.48 * shadowScale
+    x + hitLean * 0.15 + driftX * 0.25,
+    y + r * 1.55 - death * 4,
+    r * 1.55 * sx * shadowScale,
+    r * 0.38 * shadowScale
   );
 
   const backIsLeft = facing > 0;
   if (backIsLeft) {
-    drawCapsuleLimb(g, [hip, kL, footL], limbW, col);
-    drawCapsuleLimb(g, [shoulder, eBack, backHand], limbW * 0.9, col);
+    drawStickLimb(g, [hip, kL, footL], limbW, col);
+    drawStickLimb(g, [shoulder, eBack, backHand], limbW * 0.92, col);
   } else {
-    drawCapsuleLimb(g, [hip, kR, footR], limbW, col);
-    drawCapsuleLimb(g, [shoulder, eBack, backHand], limbW * 0.9, col);
+    drawStickLimb(g, [hip, kR, footR], limbW, col);
+    drawStickLimb(g, [shoulder, eBack, backHand], limbW * 0.92, col);
   }
 
-  // Chunky torso: capsule + belly ball
-  drawCapsuleLimb(g, [shoulder, hip], limbW + 2.4, col);
-  g.fillStyle(0x111111, 1);
-  g.fillCircle(belly.x, belly.y, limbW * 0.95 + 2);
-  g.fillStyle(col, 1);
-  g.fillCircle(belly.x, belly.y, limbW * 0.95);
-  g.fillStyle(lighten(col, 0.4), 0.4);
-  g.fillCircle(belly.x - 3, belly.y - 4, limbW * 0.35);
+  // Slim torso stick + ninja sash wrap
+  drawStickLimb(g, [shoulder, hip], limbW + 1.6, col);
+  const mid = { x: (shoulder.x + hip.x) * 0.5, y: (shoulder.y + hip.y) * 0.55 };
+  g.lineStyle(6.5, 0x111111, 1);
+  g.lineBetween(mid.x - facing * 7, mid.y - 1, mid.x + facing * 8, mid.y + 3);
+  g.lineStyle(4.2, sash, 1);
+  g.lineBetween(mid.x - facing * 7, mid.y - 1, mid.x + facing * 8, mid.y + 3);
+  // Sash tails
+  const tailSwing = Math.sin(time * (moving ? 8 : 3.2)) * (moving ? 5 : 2.5);
+  g.lineStyle(3.2, 0x111111, 1);
+  g.lineBetween(mid.x - facing * 2, mid.y + 2, mid.x - facing * 10, mid.y + 10 + tailSwing);
+  g.lineStyle(2.2, accent, 1);
+  g.lineBetween(mid.x - facing * 2, mid.y + 2, mid.x - facing * 10, mid.y + 10 + tailSwing);
 
   if (backIsLeft) {
-    drawCapsuleLimb(g, [hip, kR, footR], limbW, col);
-    drawCapsuleLimb(g, [shoulder, eSword, swordHand], limbW * 0.95, col);
+    drawStickLimb(g, [hip, kR, footR], limbW, col);
+    drawStickLimb(g, [shoulder, eSword, swordHand], limbW * 0.95, col);
   } else {
-    drawCapsuleLimb(g, [hip, kL, footL], limbW, col);
-    drawCapsuleLimb(g, [shoulder, eSword, swordHand], limbW * 0.95, col);
+    drawStickLimb(g, [hip, kL, footL], limbW, col);
+    drawStickLimb(g, [shoulder, eSword, swordHand], limbW * 0.95, col);
   }
 
-  // Sword arc ghost (readability) — short arc around this fighter's hand only
+  // Playful swing arc ghost (local hand only)
   if (moving || attacking) {
     const arcA = Math.atan2(tip.y - swordHand.y, tip.x - swordHand.x);
-    g.lineStyle(2.2, fireSword ? 0xff8c00 : 0xffffff, 0.28);
+    g.lineStyle(2.4, fireSword ? 0xff8c00 : lighten(baseCol, 0.45), 0.35);
     g.beginPath();
-    g.arc(swordHand.x, swordHand.y, bladeLen * 0.85, arcA - 0.55, arcA + 0.35, false);
+    g.arc(swordHand.x, swordHand.y, bladeLen * 0.88, arcA - 0.65, arcA + 0.4, false);
+    g.strokePath();
+    g.lineStyle(5, fireSword ? 0xff3b00 : 0xffffff, 0.12);
+    g.beginPath();
+    g.arc(swordHand.x, swordHand.y, bladeLen * 0.88, arcA - 0.55, arcA + 0.3, false);
     g.strokePath();
   }
 
-  // Blade — single weapon from this hand to tip (never drawn toward another player)
-  g.lineStyle(8.5, 0x111111, 1);
+  // Cartoon sword
+  g.lineStyle(7.2, 0x111111, 1);
   g.lineBetween(swordHand.x, swordHand.y, tip.x, tip.y);
   if (fireSword) {
     const flicker = 0.7 + Math.sin(time * 24) * 0.3;
-    // Flame envelope (capped for frame cost)
     for (let i = 0; i < 3; i++) {
       const t = i / 2;
-      const fx = lerp(swordHand.x, tip.x, t) + Math.sin(time * 18 + i * 2) * 3.5;
+      const fx = lerp(swordHand.x, tip.x, t) + Math.sin(time * 18 + i * 2) * 3.2;
       const fy = lerp(swordHand.y, tip.y, t) - 2 - Math.sin(time * 22 + i) * 2;
-      g.fillStyle(i % 2 === 0 ? 0xff3b00 : 0xff8c00, 0.35 * flicker);
-      g.fillCircle(fx, fy, 5 + (1 - t) * 4);
+      g.fillStyle(i % 2 === 0 ? 0xff3b00 : 0xff8c00, 0.32 * flicker);
+      g.fillCircle(fx, fy, 4.5 + (1 - t) * 3.5);
     }
-    g.lineStyle(11, 0xff3b00, 0.4 * flicker);
+    g.lineStyle(9, 0xff3b00, 0.38 * flicker);
     g.lineBetween(swordHand.x, swordHand.y, tip.x, tip.y);
-    g.lineStyle(6.2, 0xff8c00, 0.95);
+    g.lineStyle(5.2, 0xff8c00, 0.95);
     g.lineBetween(swordHand.x, swordHand.y, tip.x, tip.y);
-    g.lineStyle(3.2, 0xffe86a, 1);
+    g.lineStyle(2.8, 0xffe86a, 1);
     g.lineBetween(swordHand.x, swordHand.y, tip.x, tip.y);
-    g.lineStyle(1.6, 0xffffff, 0.95);
+    g.lineStyle(1.4, 0xffffff, 0.95);
     g.lineBetween(
       lerp(swordHand.x, tip.x, 0.2),
       lerp(swordHand.y, tip.y, 0.2) - 1,
@@ -294,66 +291,95 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
       lerp(swordHand.y, tip.y, 0.9) - 1
     );
   } else {
-    g.lineStyle(5.0, 0xe8eef8, 1);
+    g.lineStyle(4.2, 0xf2f6ff, 1);
     g.lineBetween(swordHand.x, swordHand.y, tip.x, tip.y);
-    g.lineStyle(2.0, 0xffffff, 0.85);
+    g.lineStyle(1.8, 0xffffff, 0.9);
     g.lineBetween(
       lerp(swordHand.x, tip.x, 0.12),
-      lerp(swordHand.y, tip.y, 0.12) - 1.4,
+      lerp(swordHand.y, tip.y, 0.12) - 1.2,
       lerp(swordHand.x, tip.x, 0.88),
-      lerp(swordHand.y, tip.y, 0.88) - 1.4
+      lerp(swordHand.y, tip.y, 0.88) - 1.2
     );
   }
 
-  // Gold hilt
-  const hx = swordHand.x - facing * 2;
-  const hy = swordHand.y + 2;
-  g.lineStyle(7.5, 0x111111, 1);
-  g.lineBetween(hx - facing * 8, hy + 6, hx + facing * 7, hy - 7);
-  g.lineStyle(4.2, fireSword ? 0xff6a00 : 0xffb800, 1);
-  g.lineBetween(hx - facing * 8, hy + 6, hx + facing * 7, hy - 7);
+  // Hilt + guard
+  const hx = swordHand.x - facing * 1.5;
+  const hy = swordHand.y + 1.5;
+  g.lineStyle(6.5, 0x111111, 1);
+  g.lineBetween(hx - facing * 7, hy + 5, hx + facing * 6, hy - 6);
+  g.lineStyle(3.6, fireSword ? 0xff6a00 : 0xffb800, 1);
+  g.lineBetween(hx - facing * 7, hy + 5, hx + facing * 6, hy - 6);
   g.fillStyle(fireSword ? 0xff8c00 : 0xffd200, 1);
-  g.fillCircle(hx, hy, 3.8);
-  g.lineStyle(2, 0x111111, 1);
-  g.strokeCircle(hx, hy, 3.8);
+  g.fillCircle(hx, hy, 3.2);
+  g.lineStyle(1.8, 0x111111, 1);
+  g.strokeCircle(hx, hy, 3.2);
 
   if (fireSword) {
     g.fillStyle(0xff3b00, 0.5 + Math.sin(time * 20) * 0.2);
-    g.fillCircle(tip.x, tip.y, 10);
+    g.fillCircle(tip.x, tip.y, 8);
     g.fillStyle(0xffe86a, 0.95);
-    g.fillCircle(tip.x, tip.y, 5);
+    g.fillCircle(tip.x, tip.y, 4);
     g.fillStyle(0xffffff, 1);
-    g.fillCircle(tip.x, tip.y - 1.5, 2.6);
+    g.fillCircle(tip.x, tip.y - 1.2, 2.2);
   } else {
-    g.fillStyle(0xffffff, 0.95);
-    g.fillCircle(tip.x, tip.y, 3);
-    g.fillStyle(0xffe86a, 0.5);
-    g.fillCircle(tip.x, tip.y, 6.5);
+    // Playful diamond tip
+    g.fillStyle(0x111111, 1);
+    g.fillCircle(tip.x, tip.y, 4.2);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(tip.x, tip.y, 2.8);
+    g.fillStyle(lighten(baseCol, 0.35), 0.55);
+    g.fillCircle(tip.x, tip.y, 5.5);
   }
 
-  // Oversized bean head
-  const hr = r * 0.92 * (1 - death * 0.08);
+  // Round stick head
+  const hr = r * 0.72 * (1 - death * 0.1);
   g.fillStyle(0x111111, 1);
-  g.fillCircle(head.x, head.y, hr + 2.8);
+  g.fillCircle(head.x, head.y, hr + 2.2);
   g.fillStyle(col, 1);
   g.fillCircle(head.x, head.y, hr);
-  g.fillStyle(lighten(col, 0.45), 0.55);
-  g.fillCircle(head.x - hr * 0.32 * facing, head.y - hr * 0.3, hr * 0.32);
-  g.fillStyle(0xffffff, 0.22);
-  g.fillCircle(head.x + hr * 0.2 * facing, head.y + hr * 0.2, hr * 0.16);
+  g.fillStyle(lighten(col, 0.4), 0.45);
+  g.fillCircle(head.x - hr * 0.28 * facing, head.y - hr * 0.28, hr * 0.28);
+
+  // Ninja headband + flowing tails
+  const bandY = head.y - hr * 0.15;
+  g.lineStyle(5.5, 0x111111, 1);
+  g.lineBetween(head.x - hr * 0.95, bandY, head.x + hr * 0.95, bandY);
+  g.lineStyle(3.6, accent, 1);
+  g.lineBetween(head.x - hr * 0.95, bandY, head.x + hr * 0.95, bandY);
+  g.fillStyle(0xffd200, 1);
+  g.fillCircle(head.x + facing * hr * 0.05, bandY, 2.4);
+  g.lineStyle(1.5, 0x111111, 1);
+  g.strokeCircle(head.x + facing * hr * 0.05, bandY, 2.4);
+
+  const bandTail = Math.sin(time * (moving ? 9 : 3.5) + 1) * (moving ? 6 : 3);
+  const tx0 = head.x - facing * hr * 0.85;
+  const ty0 = bandY;
+  g.lineStyle(3.8, 0x111111, 1);
+  g.lineBetween(tx0, ty0, tx0 - facing * 12, ty0 + 4 + bandTail);
+  g.lineBetween(tx0, ty0 + 1, tx0 - facing * 9, ty0 + 10 + bandTail * 0.7);
+  g.lineStyle(2.4, accent, 1);
+  g.lineBetween(tx0, ty0, tx0 - facing * 12, ty0 + 4 + bandTail);
+  g.lineBetween(tx0, ty0 + 1, tx0 - facing * 9, ty0 + 10 + bandTail * 0.7);
+
+  // Tiny eye dots for cartoon read
+  if (death < 0.7) {
+    g.fillStyle(0x111111, 0.9);
+    g.fillCircle(head.x + facing * hr * 0.22, head.y + hr * 0.08, 1.6);
+    g.fillCircle(head.x + facing * hr * 0.48, head.y + hr * 0.06, 1.4);
+  }
 
   if (trueColorCue && highlight) {
     const tc = hexColor(trueColorCue);
-    g.lineStyle(2.6, tc, 0.9);
-    g.strokeCircle(head.x, head.y, hr * 0.44);
+    g.lineStyle(2.2, tc, 0.9);
+    g.strokeCircle(head.x, head.y, hr * 0.42);
     g.fillStyle(tc, 0.4);
-    g.fillCircle(head.x, head.y, hr * 0.2);
+    g.fillCircle(head.x, head.y, hr * 0.18);
   }
 
   if (highlight && death < 0.85) {
-    g.lineStyle(4, 0xffd200, 0.95);
-    g.strokeCircle(x, y - r * 0.2, r * 2.2);
-    g.lineStyle(2.2, 0xffe86a, 0.45);
-    g.strokeCircle(x, y - r * 0.2, r * 2.45);
+    g.lineStyle(3.2, 0xffd200, 0.9);
+    g.strokeCircle(x, y - r * 0.15, r * 2.05);
+    g.lineStyle(1.8, 0xffe86a, 0.4);
+    g.strokeCircle(x, y - r * 0.15, r * 2.28);
   }
 }

@@ -22,9 +22,9 @@ function inputFromHeld(keys: Set<string>, bind = DEFAULT_BIND): PlayerInput {
 }
 
 /**
- * Online / single-binding input: track held keys via keydown/keyup,
- * then poll the Set every sim tick so movement stays continuous while held
- * (never relies on key-repeat or one-shot keydown impulses).
+ * Online / single-binding input: held-state Set + poll every sim tick.
+ * Sanity: never impulse-only / never toggle on key-repeat — keydown adds,
+ * keyup removes, interval re-reads the Set so hold = continuous move.
  */
 export function useKeyboardInput(onInput: (input: PlayerInput) => void, enabled = true) {
   const keys = useRef(new Set<string>());
@@ -34,21 +34,27 @@ export function useKeyboardInput(onInput: (input: PlayerInput) => void, enabled 
   useEffect(() => {
     if (!enabled) return;
 
+    const poll = () => {
+      onInputRef.current(inputFromHeld(keys.current));
+    };
+
     const down = (e: KeyboardEvent) => {
+      // Browser key-repeat must not re-fire or toggle — Set.add is idempotent,
+      // but skip repeats so we don't spam preventDefault / extra polls.
+      if (e.repeat) return;
       keys.current.add(e.code);
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
       }
+      poll(); // immediate edge so first frame isn't waiting on the interval
     };
     const up = (e: KeyboardEvent) => {
       keys.current.delete(e.code);
+      poll();
     };
     const blur = () => {
       keys.current.clear();
-    };
-
-    const poll = () => {
-      onInputRef.current(inputFromHeld(keys.current));
+      poll();
     };
 
     window.addEventListener('keydown', down);
@@ -71,6 +77,7 @@ export function useKeyboardInput(onInput: (input: PlayerInput) => void, enabled 
 /**
  * Offline multi-keyboard: expose the held-key Set so the match host can
  * poll bindings every simulation step (same continuous-hold semantics).
+ * Sanity: keydown adds / keyup deletes only — host polls Set each step.
  */
 export function useKeySet(enabled = true) {
   const keys = useRef(new Set<string>());
@@ -81,6 +88,7 @@ export function useKeySet(enabled = true) {
       return;
     }
     const down = (e: KeyboardEvent) => {
+      if (e.repeat) return; // ignore browser key-repeat (never toggle)
       keys.current.add(e.code);
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();

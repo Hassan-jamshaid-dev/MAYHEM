@@ -145,7 +145,7 @@ export class MayhemGameScene extends Phaser.Scene {
       const flash = (state.entities.shuffleFlash as number) || 0;
       if (shufflesDone > this.lastShufflesDone) {
         this.shuffleBanner = Math.max(this.shuffleBanner, 1.6);
-        this.shake = Math.max(this.shake, 0.42);
+        this.shake = Math.max(this.shake, 0.16);
         Sfx.pop();
         this.bodySwapWorld.onShuffle(
           state.players.map((p) => ({
@@ -288,7 +288,7 @@ export class MayhemGameScene extends Phaser.Scene {
               this.bodySwapWorld.onSwap(viewA, viewB);
               ip.squash = 1.28;
               partner.squash = 1.28;
-              this.shake = Math.max(this.shake, 0.28);
+              this.shake = Math.max(this.shake, 0.14);
               Sfx.swapTeleport();
               Sfx.swapSuccess();
               setTimeout(() => Sfx.swapArrive(), 80);
@@ -319,7 +319,7 @@ export class MayhemGameScene extends Phaser.Scene {
         const nextFire = p.fireBuff ?? 0;
         if (state.gameId === 'body_swap' && prevFire <= 0 && nextFire > 0) {
           this.bodySwapWorld.onFirePickup(p.x, p.y);
-          this.shake = Math.max(this.shake, 0.18);
+          this.shake = Math.max(this.shake, 0.1);
           this.burst(p.x, p.y, 0xff8c00, 14);
           Sfx.collect();
         }
@@ -329,7 +329,7 @@ export class MayhemGameScene extends Phaser.Scene {
           const prevHp = this.lastHp.get(p.id) ?? hp;
           if (hp < prevHp - 0.5 && p.alive) {
             ip.hitFlash = 0.28;
-            this.shake = Math.max(this.shake, 0.12);
+            this.shake = Math.max(this.shake, 0.06);
             this.bodySwapWorld.onHpLoss(p.x, p.y, prevHp - hp);
             this.burst(p.x, p.y, 0xff3b3b, 6);
             if (Math.random() < 0.35) Sfx.hit();
@@ -405,11 +405,11 @@ export class MayhemGameScene extends Phaser.Scene {
     this.fx.clear();
     this.overlay.clear();
 
-    // interpolate players — Body Swap uses snappier follow (esp. local) for less lag feel
+    // interpolate players — Body Swap snappy follow (esp. local) cuts lag feel
     const isBodySwap = this.state?.gameId === 'body_swap';
     for (const ip of this.players.values()) {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
-      const localBoost = isBodySwap && this.localIds.has(ip.id) ? 28 : isBodySwap ? 20 : 14;
+      const localBoost = isBodySwap && this.localIds.has(ip.id) ? 42 : isBodySwap ? 30 : 14;
       ip.render.x += (ip.target.x - ip.render.x) * Math.min(1, k * localBoost);
       ip.render.y += (ip.target.y - ip.render.y) * Math.min(1, k * localBoost);
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
@@ -417,7 +417,7 @@ export class MayhemGameScene extends Phaser.Scene {
       if (ip.hitFlash > 0) ip.hitFlash = Math.max(0, ip.hitFlash - dt);
       if (ip.alive) {
         ip.trail.push({ x: ip.render.x, y: ip.render.y });
-        const maxTrail = isBodySwap ? 6 : 8;
+        const maxTrail = isBodySwap ? 4 : 8;
         if (ip.trail.length > maxTrail) ip.trail.shift();
       }
     }
@@ -439,9 +439,11 @@ export class MayhemGameScene extends Phaser.Scene {
 
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.6);
+      // Body Swap: overview camera stays locked on full arena — minimal shake only
+      const amp = this.state?.gameId === 'body_swap' ? 4 : 14;
       this.cameras.main.setScroll(
-        (Math.random() - 0.5) * this.shake * 14,
-        (Math.random() - 0.5) * this.shake * 14
+        (Math.random() - 0.5) * this.shake * amp,
+        (Math.random() - 0.5) * this.shake * amp
       );
     } else {
       this.cameras.main.setScroll(0, 0);
@@ -493,7 +495,7 @@ export class MayhemGameScene extends Phaser.Scene {
       case 'hideout':
         return '#1A2A6C';
       case 'body_swap':
-        return '#5EC8FF';
+        return '#4A9EF5';
       default:
         return '#5EC8FF';
     }
@@ -963,7 +965,7 @@ export class MayhemGameScene extends Phaser.Scene {
       ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
       hideUnusedLabels: (active) => this.hideUnusedLabels(active),
       onScreenPunch: (amount) => {
-        this.shake = Math.max(this.shake, amount);
+        this.shake = Math.max(this.shake, Math.min(0.12, amount * 0.55));
       },
       burst: (x, y, color, n) => this.burst(x, y, color, n),
     });

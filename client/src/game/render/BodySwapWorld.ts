@@ -44,7 +44,7 @@ type Particle = {
   max: number;
   color: number;
   size: number;
-  kind: 'spark' | 'paint' | 'chip' | 'dust' | 'ember' | 'puff' | 'bubble';
+  kind: 'spark' | 'paint' | 'chip' | 'dust' | 'ember' | 'puff' | 'bubble' | 'mote';
 };
 
 type SwordTrail = { x: number; y: number; life: number; color: number; fire?: boolean };
@@ -58,8 +58,8 @@ type FighterState = {
   wasFire: boolean;
 };
 
-const MAX_PARTICLES = 80;
-const MAX_TRAIL_PER_SWORD = 7;
+const MAX_PARTICLES = 48;
+const MAX_TRAIL_PER_SWORD = 5;
 
 export type BodySwapDrawContext = {
   graphics: Phaser.GameObjects.Graphics;
@@ -97,12 +97,12 @@ type SwapFx = {
 };
 
 /**
- * Body Swap sky-party presentation — checkered floating arena, crown screens,
- * crafted boards, glossy fire orbs, mockup-scale swap swirls, juice everywhere.
+ * Body Swap — Stickman Party ninja sky arena presentation.
+ * Spacious floating stage above clouds; sparse rock cover; swap VFX centerpiece.
  */
 export class BodySwapWorld {
   private particles: Particle[] = [];
-  /** Per-fighter tip trails — never connect tips across players (that looked like fused swords). */
+  /** Per-fighter tip trails — never connect tips across players. */
   private swordTrailsByPlayer = new Map<string, SwordTrail[]>();
   private hpVis = new Map<string, HpVisual>();
   private fighterState = new Map<string, FighterState>();
@@ -110,6 +110,7 @@ export class BodySwapWorld {
   private knownBubbles = new Set<string>();
   private swapFx: SwapFx[] = [];
   private vanishIds = new Map<string, number>();
+  private moteTimer = 0;
 
   reset() {
     this.particles = [];
@@ -120,13 +121,14 @@ export class BodySwapWorld {
     this.knownBubbles.clear();
     this.swapFx = [];
     this.vanishIds.clear();
+    this.moteTimer = 0;
   }
 
-  /** Authoritative swap observed — powerful telegraph trail + disappear/reappear. */
+  /** Authoritative swap — telegraph trail + disappear/reappear + arrival impact. */
   onSwap(a: BodySwapPlayerView, b: BodySwapPlayerView) {
     this.swapFx.push({
-      life: 0.55,
-      max: 0.55,
+      life: 0.72,
+      max: 0.72,
       ax: a.render.x,
       ay: a.render.y,
       bx: b.render.x,
@@ -134,12 +136,31 @@ export class BodySwapWorld {
       colorA: this.hex(a.color),
       colorB: this.hex(b.color),
     });
-    this.vanishIds.set(a.id, 0.28);
-    this.vanishIds.set(b.id, 0.28);
-    this.spawnPaintBurst(a.render.x, a.render.y, this.hex(a.color), 10);
-    this.spawnPaintBurst(b.render.x, b.render.y, this.hex(b.color), 10);
-    this.spawnSparks(a.render.x, a.render.y, 8);
-    this.spawnSparks(b.render.x, b.render.y, 8);
+    this.vanishIds.set(a.id, 0.32);
+    this.vanishIds.set(b.id, 0.32);
+    this.spawnPaintBurst(a.render.x, a.render.y, this.hex(a.color), 7);
+    this.spawnPaintBurst(b.render.x, b.render.y, this.hex(b.color), 7);
+    this.spawnSparks(a.render.x, a.render.y, 5);
+    this.spawnSparks(b.render.x, b.render.y, 5);
+    this.spawnArrivalRing(a.render.x, a.render.y, this.hex(a.color));
+    this.spawnArrivalRing(b.render.x, b.render.y, this.hex(b.color));
+  }
+
+  private spawnArrivalRing(x: number, y: number, color: number) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      this.pushParticle({
+        x: x + Math.cos(a) * 8,
+        y: y + Math.sin(a) * 6,
+        vx: Math.cos(a) * 140,
+        vy: Math.sin(a) * 100 - 20,
+        life: 0.35,
+        max: 0.45,
+        color: i % 2 === 0 ? color : 0xffffff,
+        size: 3.2,
+        kind: 'spark',
+      });
+    }
   }
 
   private pushParticle(p: Particle) {
@@ -243,7 +264,7 @@ export class BodySwapWorld {
     }
   }
 
-  /** Soft float wisp under hovering fighters (not foot-run dust). */
+  /** Soft float wisp under hovering fighters. */
   private spawnFloatWisp(x: number, y: number) {
     this.pushParticle({
       x: x + (Math.random() - 0.5) * 10,
@@ -275,7 +296,7 @@ export class BodySwapWorld {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.kind === 'ember') p.vy -= 50 * dt;
-      else if (p.kind === 'puff' || p.kind === 'bubble') p.vy -= 12 * dt;
+      else if (p.kind === 'puff' || p.kind === 'bubble' || p.kind === 'mote') p.vy -= 12 * dt;
       else p.vy += (p.kind === 'spark' ? 120 : 320) * dt;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
@@ -305,13 +326,14 @@ export class BodySwapWorld {
 
     this.updateParticles(dt);
     this.syncBubbleFx(bubbles);
+    this.tickAtmosphere(dt, arena);
 
     this.drawArenaBackdrop(ctx.bg, cx, cy, arena, time);
     this.drawFloatingArena(g, ox, oy, arena, time);
     this.drawBoards(g, ox, oy, boards, time);
     this.drawBubbles(g, fx, ox, oy, bubbles, time);
     this.drawSwapFx(fx, ox, oy, time);
-    this.drawLocalTargetTelegraph(fx, ox, oy, players, ctx.localIds, time);
+    // No target / clash bar between fighters — each sword is independent only.
 
     const living = players.filter((p) => p.alive);
     for (let i = 0; i < living.length; i++) {
@@ -320,13 +342,13 @@ export class BodySwapWorld {
         const b = living[j];
         const d = Math.hypot(a.render.x - b.render.x, a.render.y - b.render.y);
         if (d > swordRange) continue;
-        this.drawClashTelegraph(fx, ox, oy, a, b, time);
+        // Midpoint spark only (no segment joining players / sword tips).
         if (this.clashCooldown <= 0) {
           const mx = (a.render.x + b.render.x) / 2;
           const my = (a.render.y + b.render.y) / 2;
-          this.spawnSparks(mx, my, 5);
-          ctx.onScreenPunch?.(0.14);
-          this.clashCooldown = 0.2;
+          this.spawnSparks(mx, my, 2);
+          ctx.onScreenPunch?.(0.05);
+          this.clashCooldown = 0.28;
         }
       }
     }
@@ -365,16 +387,18 @@ export class BodySwapWorld {
       this.updateHpVisual(ip, dt);
 
       const speed = Math.hypot(ip.target.x - ip.prev.x, ip.target.y - ip.prev.y);
-      if (speed > 3.5 && Math.random() < dt * 5) this.spawnFloatWisp(ip.render.x, ip.render.y);
+      if (speed > 3.5 && Math.random() < dt * 2.2) this.spawnFloatWisp(ip.render.x, ip.render.y);
 
       const vanish = this.vanishIds.get(ip.id) ?? 0;
       if (vanish > 0) {
-        // Disappear / reappear shell during authoritative swap
-        const pulse = vanish / 0.28;
-        fx.fillStyle(0xffffff, 0.35 * pulse);
-        fx.fillCircle(x, y - 8, 36 * (1.2 - pulse * 0.4));
-        fx.lineStyle(3, 0xffe86a, 0.7 * pulse);
-        fx.strokeCircle(x, y - 8, 28 + (1 - pulse) * 30);
+        const pulse = vanish / 0.32;
+        const phase = pulse > 0.5 ? (1 - pulse) * 2 : pulse * 2;
+        fx.fillStyle(0xffffff, 0.4 * phase);
+        fx.fillCircle(x, y - 8, 42 * (1.15 - pulse * 0.35));
+        fx.lineStyle(3.5, 0xffe86a, 0.85 * phase);
+        fx.strokeCircle(x, y - 8, 26 + (1 - pulse) * 36);
+        fx.lineStyle(2, this.hex(ip.color), 0.7 * phase);
+        fx.strokeCircle(x, y - 8, 18 + (1 - pulse) * 28);
       }
 
       if (ip.cooldown && ip.cooldown > 4.5) {
@@ -383,16 +407,16 @@ export class BodySwapWorld {
 
       if (onFire) {
         this.drawFireAura(fx, x, y, time);
-        if (Math.random() < dt * 10) {
+        if (Math.random() < dt * 4) {
           this.pushParticle({
             x: ip.render.x + (Math.random() - 0.5) * 18,
             y: ip.render.y - 8 - Math.random() * 22,
             vx: (Math.random() - 0.5) * 30,
             vy: -45 - Math.random() * 55,
-            life: 0.32 + Math.random() * 0.25,
-            max: 0.55,
+            life: 0.28 + Math.random() * 0.2,
+            max: 0.45,
             color: Math.random() > 0.5 ? 0xff8c00 : 0xffe86a,
-            size: 2.5 + Math.random() * 3.5,
+            size: 2.2 + Math.random() * 2.8,
             kind: 'ember',
           });
         }
@@ -421,15 +445,15 @@ export class BodySwapWorld {
       this.pushSwordTrail(ip.id, {
         x: tip.x - ox,
         y: tip.y - oy,
-        life: onFire ? 0.22 : 0.14,
+        life: onFire ? 0.18 : 0.12,
         color: onFire ? 0xff8c00 : this.hex(ip.color),
         fire: onFire,
       });
 
-      this.drawHealthBar(g, x, y - 56, ip, this.hpVis.get(ip.id)!);
+      this.drawHealthBar(g, x, y - 54, ip, this.hpVis.get(ip.id)!);
       const cd = ip.cooldown && ip.cooldown > 0 ? `  SWAP ${ip.cooldown.toFixed(1)}s` : '';
       const fireTag = onFire ? `  FIRE ${ip.fireBuff!.toFixed(0)}s` : '';
-      ctx.ensureLabel(ip.id, `${ip.displayName}${cd}${fireTag}`, x, y - 72);
+      ctx.ensureLabel(ip.id, `${ip.displayName}${cd}${fireTag}`, x, y - 68);
       active.add(ip.id);
     }
 
@@ -456,6 +480,26 @@ export class BodySwapWorld {
     label.setFontFamily('"Luckiest Guy", Fredoka, sans-serif');
     label.setAlpha(alpha);
     label.setDepth(40);
+  }
+
+  private tickAtmosphere(dt: number, arena: { w: number; h: number }) {
+    this.moteTimer -= dt;
+    if (this.moteTimer > 0) return;
+    this.moteTimer = 0.45 + Math.random() * 0.35;
+    let motes = 0;
+    for (const p of this.particles) if (p.kind === 'mote') motes++;
+    if (motes > 8) return;
+    this.pushParticle({
+      x: Math.random() * arena.w,
+      y: Math.random() * arena.h,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -12 - Math.random() * 20,
+      life: 1.1 + Math.random() * 0.8,
+      max: 1.8,
+      color: Math.random() > 0.5 ? 0xffffff : 0xffe86a,
+      size: 1.5 + Math.random() * 2.2,
+      kind: 'mote',
+    });
   }
 
   private syncBubbleFx(bubbles: BodySwapBubbleView[]) {
@@ -532,6 +576,7 @@ export class BodySwapWorld {
     if (v.pulse > 0) v.pulse = Math.max(0, v.pulse - dt * 2.5);
   }
 
+  /** Vibrant sky with height/danger below — blue / purple / orange / yellow. */
   private drawArenaBackdrop(
     bg: Phaser.GameObjects.Graphics,
     cx: number,
@@ -541,92 +586,83 @@ export class BodySwapWorld {
   ) {
     const w = cx * 2;
     const h = cy * 2;
-    bg.fillStyle(0x6ed4ff, 1);
-    bg.fillRect(0, 0, w, h * 0.28);
-    bg.fillStyle(0x52c0f8, 1);
-    bg.fillRect(0, h * 0.28, w, h * 0.22);
-    bg.fillStyle(0x3eacf0, 1);
-    bg.fillRect(0, h * 0.5, w, h * 0.22);
-    bg.fillStyle(0x2f96e0, 1);
+
+    // Sky bands — bright party sky into deep drop below
+    bg.fillStyle(0x5ec8ff, 1);
+    bg.fillRect(0, 0, w, h * 0.22);
+    bg.fillStyle(0x4a9ef5, 1);
+    bg.fillRect(0, h * 0.22, w, h * 0.18);
+    bg.fillStyle(0x6b5cff, 1);
+    bg.fillRect(0, h * 0.4, w, h * 0.16);
+    bg.fillStyle(0x4a1f8e, 1);
+    bg.fillRect(0, h * 0.56, w, h * 0.16);
+    bg.fillStyle(0x2a0b5c, 1);
     bg.fillRect(0, h * 0.72, w, h * 0.28);
 
-    const sx = cx + arena.w * 0.34;
-    const sy = cy - arena.h * 0.5;
+    // Warm sun / haze
+    const sx = cx + arena.w * 0.32;
+    const sy = cy - arena.h * 0.48;
+    bg.fillStyle(0xff9f1a, 0.22);
+    bg.fillCircle(sx, sy, 150);
     bg.fillStyle(0xffe86a, 0.28);
-    bg.fillCircle(sx, sy, 130);
-    bg.fillStyle(0xffffff, 0.18);
-    bg.fillCircle(sx, sy, 58);
+    bg.fillCircle(sx, sy, 78);
     bg.fillStyle(0xfff8d0, 0.55);
-    bg.fillCircle(sx, sy, 28);
+    bg.fillCircle(sx, sy, 30);
 
-    for (let i = 0; i < 14; i++) {
-      const px = ((i * 173 + time * 14) % (w + 160)) - 80;
-      const py = 28 + (i % 6) * 30 + Math.sin(time * 0.55 + i) * 9;
-      const scale = 0.85 + (i % 4) * 0.12;
-      bg.fillStyle(0xffffff, 0.62);
-      bg.fillEllipse(px, py, 78 * scale, 28 * scale);
-      bg.fillEllipse(px + 32 * scale, py - 8 * scale, 54 * scale, 22 * scale);
-      bg.fillEllipse(px - 28 * scale, py + 3 * scale, 46 * scale, 20 * scale);
+    // Soft upper clouds (throttled count — big lag cut vs 10×3 ellipses)
+    for (let i = 0; i < 5; i++) {
+      const px = ((i * 191 + time * 12) % (w + 180)) - 90;
+      const py = 36 + (i % 5) * 26 + Math.sin(time * 0.5 + i) * 8;
+      const scale = 0.85 + (i % 3) * 0.16;
+      bg.fillStyle(0xffffff, 0.55);
+      bg.fillEllipse(px, py, 72 * scale, 24 * scale);
+      bg.fillEllipse(px + 28 * scale, py - 6 * scale, 50 * scale, 20 * scale);
     }
 
-    const towers = [
-      { x: cx - arena.w * 0.78, y: cy - 40, th: 110 },
-      { x: cx + arena.w * 0.82, y: cy - 20, th: 95 },
-      { x: cx - arena.w * 0.55, y: cy + arena.h * 0.35, th: 70 },
-    ];
-    for (const t of towers) {
-      bg.fillStyle(0x9a8bb0, 0.55);
-      bg.fillRoundedRect(t.x - 7, t.y - t.th, 14, t.th, 4);
-      bg.fillStyle(0x6b3ab5, 0.7);
-      bg.fillTriangle(t.x, t.y - t.th - 18, t.x - 10, t.y - t.th, t.x + 10, t.y - t.th);
-      bg.fillStyle(0xffd200, 0.85);
-      bg.fillCircle(t.x, t.y - t.th - 22, 5);
+    // Cloud sea BELOW arena — height / danger read
+    const cloudY = cy + arena.h * 0.42;
+    for (let i = 0; i < 7; i++) {
+      const px = ((i * 97 + time * 8) % (w + 200)) - 100;
+      const py = cloudY + (i % 4) * 22 + Math.sin(time * 0.4 + i * 0.7) * 6;
+      const s = 0.95 + (i % 3) * 0.22;
+      bg.fillStyle(0xffffff, 0.38 + (i % 3) * 0.08);
+      bg.fillEllipse(px, py, 90 * s, 28 * s);
+      bg.fillEllipse(px + 36 * s, py - 8 * s, 60 * s, 22 * s);
     }
 
+    // Distant floating islets (sparse, atmospheric)
     const islands = [
-      { x: cx - arena.w * 0.72, y: cy + 36, s: 1.25 },
-      { x: cx + arena.w * 0.74, y: cy + 22, s: 1.1 },
-      { x: cx - arena.w * 0.4, y: cy + arena.h * 0.44, s: 0.78 },
-      { x: cx + arena.w * 0.5, y: cy + arena.h * 0.42, s: 0.88 },
-      { x: cx + arena.w * 0.18, y: cy - arena.h * 0.42, s: 0.65 },
+      { x: cx - arena.w * 0.78, y: cy + arena.h * 0.18, s: 0.85 },
+      { x: cx + arena.w * 0.8, y: cy + arena.h * 0.12, s: 0.75 },
+      { x: cx - arena.w * 0.55, y: cy + arena.h * 0.48, s: 0.55 },
+      { x: cx + arena.w * 0.48, y: cy + arena.h * 0.5, s: 0.6 },
     ];
     for (const isl of islands) {
-      bg.fillStyle(0x111111, 0.15);
-      bg.fillEllipse(isl.x, isl.y + 14 * isl.s, 78 * isl.s, 18 * isl.s);
-      bg.fillStyle(0x8d6e63, 0.85);
-      bg.fillEllipse(isl.x, isl.y + 10 * isl.s, 62 * isl.s, 18 * isl.s);
-      bg.fillStyle(0x3ddc78, 0.95);
-      bg.fillEllipse(isl.x, isl.y, 78 * isl.s, 24 * isl.s);
-      bg.fillStyle(0x2eb85c, 0.9);
-      bg.fillEllipse(isl.x, isl.y + 6 * isl.s, 64 * isl.s, 16 * isl.s);
-      for (let ti = 0; ti < 3; ti++) {
-        const tx = isl.x + (ti - 1) * 18 * isl.s;
-        bg.fillStyle(0x6b4220, 0.9);
-        bg.fillRect(tx - 2 * isl.s, isl.y - 28 * isl.s, 4 * isl.s, 22 * isl.s);
-        bg.fillStyle(0x1e9b4a, 0.95);
-        bg.fillCircle(tx, isl.y - 32 * isl.s, 10 * isl.s);
-        bg.fillCircle(tx - 6 * isl.s, isl.y - 26 * isl.s, 7 * isl.s);
-        bg.fillCircle(tx + 6 * isl.s, isl.y - 26 * isl.s, 7 * isl.s);
-      }
+      bg.fillStyle(0x111111, 0.18);
+      bg.fillEllipse(isl.x, isl.y + 16 * isl.s, 70 * isl.s, 14 * isl.s);
+      bg.fillStyle(0x5a4a78, 0.75);
+      bg.fillEllipse(isl.x, isl.y + 8 * isl.s, 52 * isl.s, 14 * isl.s);
+      bg.fillStyle(0x3ddc78, 0.85);
+      bg.fillEllipse(isl.x, isl.y, 68 * isl.s, 18 * isl.s);
+      // Tiny pillar accent
+      bg.fillStyle(0x9a8bb0, 0.7);
+      bg.fillRoundedRect(isl.x - 4 * isl.s, isl.y - 28 * isl.s, 8 * isl.s, 26 * isl.s, 3);
     }
 
-    const bx = cx + Math.sin(time * 0.22) * 50 + arena.w * 0.12;
-    const by = cy - arena.h * 0.4 + Math.sin(time * 0.65) * 7;
-    bg.fillStyle(0x111111, 0.18);
-    bg.fillEllipse(bx + 4, by + 18, 50, 12);
-    bg.fillStyle(0xff7a3a, 1);
-    bg.fillEllipse(bx, by, 68, 34);
-    bg.fillStyle(0xffa060, 0.95);
-    bg.fillEllipse(bx - 10, by - 8, 34, 16);
-    bg.fillStyle(0x6b3ab5, 1);
-    bg.fillEllipse(bx + 8, by + 2, 22, 18);
-    bg.fillStyle(0x4a1f8e, 1);
-    bg.fillRoundedRect(bx - 16, by + 14, 32, 14, 4);
-    bg.fillStyle(0xffd200, 1);
-    bg.fillCircle(bx - 22, by - 2, 5);
+    // Soft orange blimp silhouette drifting
+    const bx = cx + Math.sin(time * 0.18) * 60 + arena.w * 0.08;
+    const by = cy - arena.h * 0.38 + Math.sin(time * 0.55) * 6;
+    bg.fillStyle(0x111111, 0.12);
+    bg.fillEllipse(bx + 2, by + 16, 44, 10);
+    bg.fillStyle(0xff7a3a, 0.9);
+    bg.fillEllipse(bx, by, 58, 28);
+    bg.fillStyle(0xffe86a, 0.75);
+    bg.fillEllipse(bx - 8, by - 6, 28, 14);
+    bg.fillStyle(0x6b3ab5, 0.9);
+    bg.fillRoundedRect(bx - 12, by + 10, 24, 10, 3);
   }
 
-  /** Glossy checkered floating platform + rails + crown screens. */
+  /** Spacious floating stone stage — open floor, soft rim, soft under-shadow. */
   private drawFloatingArena(
     g: Phaser.GameObjects.Graphics,
     ox: number,
@@ -639,117 +675,71 @@ export class BodySwapWorld {
     const aw = arena.w;
     const ah = arena.h;
 
-    g.fillStyle(0xffffff, 0.14);
-    g.fillEllipse(ax + aw / 2, ay + ah / 2 + 36, aw * 1.05, ah * 0.62);
-    g.fillStyle(0x1a0a40, 0.35);
-    g.fillRoundedRect(ax + 10, ay + 18, aw, ah, 28);
+    // Depth shadow into the cloud void
+    g.fillStyle(0x1a0a40, 0.28);
+    g.fillEllipse(ax + aw / 2 + 6, ay + ah / 2 + 48, aw * 1.08, ah * 0.55);
+    g.fillStyle(0x000000, 0.12);
+    g.fillEllipse(ax + aw / 2, ay + ah / 2 + 58, aw * 0.95, ah * 0.42);
 
+    // Platform thickness (side lip)
     g.fillStyle(0x3a1a78, 1);
-    g.fillRoundedRect(ax - 6, ay + 8, aw + 12, ah + 10, 26);
-    g.fillStyle(0x4a2a90, 1);
-    g.fillRoundedRect(ax - 4, ay + 4, aw + 8, ah + 6, 24);
+    g.fillRoundedRect(ax - 4, ay + 10, aw + 8, ah + 18, 28);
+    g.fillStyle(0x5a3a9a, 1);
+    g.fillRoundedRect(ax - 2, ay + 6, aw + 4, ah + 12, 26);
 
-    const cols = 10;
-    const rows = 7;
-    const gap = 5;
-    const tw = (aw - gap * (cols + 1)) / cols;
-    const th = (ah - gap * (rows + 1)) / rows;
+    // Main deck — soft violet stone with subtle large tiles (not busy checker)
+    g.fillStyle(0x4a2a90, 1);
+    g.fillRoundedRect(ax, ay, aw, ah, 24);
+
+    const cols = 6;
+    const rows = 4;
+    const tw = aw / cols;
+    const th = ah / rows;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const alt = (r + c) % 2 === 0;
-        const tx = ax + gap + c * (tw + gap);
-        const ty = ay + gap + r * (th + gap);
-        const isCrown = r === Math.floor(rows / 2) && c === Math.floor(cols / 2);
-        g.fillStyle(isCrown ? 0x6b3ab5 : alt ? 0x3dbfff : 0xffd200, 1);
-        g.fillRoundedRect(tx, ty, tw, th, 10);
-        g.lineStyle(2.5, 0x111111, 0.5);
-        g.strokeRoundedRect(tx, ty, tw, th, 10);
-        g.fillStyle(0xffffff, isCrown ? 0.28 : 0.3);
-        g.fillRoundedRect(tx + 4, ty + 3, tw - 8, th * 0.28, 6);
-        g.fillStyle(0x000000, 0.12);
-        g.fillRoundedRect(tx + 3, ty + th - 7, tw - 6, 5, 3);
-        if (isCrown) {
-          const cx = tx + tw / 2;
-          const cy = ty + th / 2 + 2;
-          g.fillStyle(0xffd200, 1);
-          g.fillTriangle(cx - 10, cy + 6, cx - 6, cy - 8, cx - 2, cy + 2);
-          g.fillTriangle(cx - 4, cy + 2, cx, cy - 10, cx + 4, cy + 2);
-          g.fillTriangle(cx + 2, cy + 2, cx + 6, cy - 8, cx + 10, cy + 6);
-          g.fillStyle(0xffe86a, 1);
-          g.fillRoundedRect(cx - 11, cy + 4, 22, 5, 2);
-        }
+        const tx = ax + c * tw;
+        const ty = ay + r * th;
+        g.fillStyle(alt ? 0x5538a0 : 0x3f2488, 0.55);
+        g.fillRect(tx + 1, ty + 1, tw - 2, th - 2);
       }
     }
 
-    g.lineStyle(14, 0x4a1f8e, 1);
-    g.strokeRoundedRect(ax - 14, ay - 14, aw + 28, ah + 28, 30);
-    g.lineStyle(8, 0x6b3ab5, 1);
-    g.strokeRoundedRect(ax - 12, ay - 12, aw + 24, ah + 24, 28);
-    g.lineStyle(5, 0xffd200, 1);
-    g.strokeRoundedRect(ax - 8, ay - 8, aw + 16, ah + 16, 24);
-    g.lineStyle(3, 0x3dbfff, 0.85);
-    g.strokeRoundedRect(ax - 5, ay - 5, aw + 10, ah + 10, 22);
+    // Soft center highlight
+    g.fillStyle(0xffffff, 0.06);
+    g.fillEllipse(ax + aw / 2, ay + ah * 0.42, aw * 0.55, ah * 0.28);
 
+    // Thin gold rim + cyan accent (MAYHEM chrome, not chunky bumper rails)
+    g.lineStyle(6, 0x2a0b5c, 1);
+    g.strokeRoundedRect(ax - 6, ay - 6, aw + 12, ah + 12, 26);
+    g.lineStyle(3.5, 0xffd200, 0.95);
+    g.strokeRoundedRect(ax - 3, ay - 3, aw + 6, ah + 6, 24);
+    g.lineStyle(2, 0x5ec8ff, 0.55);
+    g.strokeRoundedRect(ax, ay, aw, ah, 22);
+
+    // Corner posts — sparse anchors
     const posts = [
-      [ax - 12, ay - 12],
-      [ax + aw + 12, ay - 12],
-      [ax - 12, ay + ah + 12],
-      [ax + aw + 12, ay + ah + 12],
+      [ax - 4, ay - 4],
+      [ax + aw + 4, ay - 4],
+      [ax - 4, ay + ah + 4],
+      [ax + aw + 4, ay + ah + 4],
     ];
     for (const [px, py] of posts) {
       g.fillStyle(0x111111, 1);
-      g.fillCircle(px, py, 14);
+      g.fillCircle(px, py, 9);
       g.fillStyle(0x6b3ab5, 1);
-      g.fillCircle(px, py, 12);
+      g.fillCircle(px, py, 7);
       g.fillStyle(0xffd200, 1);
-      g.fillCircle(px, py, 6);
-      g.fillStyle(0xffffff, 0.4);
-      g.fillCircle(px - 3, py - 3, 3);
+      g.fillCircle(px, py, 3.5);
     }
 
-    this.drawCrownScreen(g, ax + aw * 0.22, ay - 28, time);
-    this.drawCrownScreen(g, ax + aw * 0.78, ay - 28, time + 1);
-    this.drawCrownScreen(g, ax + aw * 0.5, ay + ah + 28, time + 2);
-    this.drawCrownScreen(g, ax - 28, ay + ah * 0.5, time + 0.5, true);
-    this.drawCrownScreen(g, ax + aw + 28, ay + ah * 0.5, time + 1.5, true);
-
-    for (const side of [-1, 1] as const) {
-      const bx = ax + (side < 0 ? -22 : aw + 22);
-      const by = ay + ah * 0.28;
-      g.fillStyle(0x6b3ab5, 0.95);
-      g.fillRoundedRect(bx - 10, by, 20, 48, 4);
-      g.fillStyle(0xffd200, 1);
-      g.fillTriangle(bx - 6, by + 18, bx, by + 8, bx + 6, by + 18);
-      g.fillRoundedRect(bx - 7, by + 18, 14, 4, 1);
-    }
+    // Soft edge shimmer
+    const shimmer = 0.08 + Math.sin(time * 1.8) * 0.04;
+    g.fillStyle(0xffe86a, shimmer);
+    g.fillRoundedRect(ax + 12, ay + 8, aw - 24, 6, 3);
   }
 
-  private drawCrownScreen(
-    g: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    time: number,
-    vertical = false
-  ) {
-    const w = vertical ? 22 : 56;
-    const h = vertical ? 44 : 28;
-    const pulse = 0.75 + Math.sin(time * 3.2) * 0.25;
-    g.fillStyle(0x111111, 1);
-    g.fillRoundedRect(x - w / 2 - 3, y - h / 2 - 3, w + 6, h + 6, 8);
-    g.fillStyle(0x2a0b5c, 1);
-    g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 6);
-    g.fillStyle(0x4a1f8e, 0.9);
-    g.fillRoundedRect(x - w / 2 + 3, y - h / 2 + 3, w - 6, h - 6, 4);
-    g.fillStyle(0xffd200, pulse);
-    g.fillTriangle(x - 8, y + 4, x - 4, y - 8, x, y + 1);
-    g.fillTriangle(x - 3, y + 1, x, y - 10, x + 3, y + 1);
-    g.fillTriangle(x, y + 1, x + 4, y - 8, x + 8, y + 4);
-    g.fillStyle(0xffe86a, pulse);
-    g.fillRoundedRect(x - 9, y + 3, 18, 4, 1);
-    g.fillStyle(0xffffff, 0.35 * pulse);
-    g.fillCircle(x - w * 0.28, y - h * 0.22, 4);
-  }
-
+  /** Sparse floating rocks / pillars (cover) — not dense wooden boards. */
   private drawBoards(
     g: Phaser.GameObjects.Graphics,
     ox: number,
@@ -758,52 +748,43 @@ export class BodySwapWorld {
     time: number
   ) {
     for (const b of boards) {
-      const bob = Math.sin(time * 1.8 + b.x * 0.02 + b.y * 0.015) * 2.2;
+      const bob = Math.sin(time * 1.6 + b.x * 0.02 + b.y * 0.015) * 2.4;
       const x = ox + b.x;
       const y = oy + b.y + bob;
       const hw = b.w / 2;
       const hh = b.h / 2;
+      const isPillar = b.h >= b.w * 0.55 || b.id === 'b2';
 
-      g.fillStyle(0x111111, 0.32);
-      g.fillEllipse(x + 2, y + hh + 8, b.w * 1.05, b.h * 0.7);
+      g.fillStyle(0x111111, 0.28);
+      g.fillEllipse(x + 2, y + hh + 10, b.w * 1.15, b.h * 0.7);
 
-      // Stacked plank layers for crafted wood look
-      g.fillStyle(0x5a3818, 1);
-      g.fillRoundedRect(x - hw - 2, y - hh + 3, b.w + 4, b.h + 2, 5);
-      g.fillStyle(0x8b5a2b, 1);
-      g.lineStyle(3, 0x111111, 1);
-      g.fillRoundedRect(x - hw, y - hh, b.w, b.h, 5);
-      g.strokeRoundedRect(x - hw, y - hh, b.w, b.h, 5);
-
-      // Individual plank seams
-      const planks = 3;
-      for (let i = 1; i < planks; i++) {
-        const py = y - hh + (b.h / planks) * i;
-        g.lineStyle(1.8, 0x5a3818, 0.7);
-        g.lineBetween(x - hw + 3, py, x + hw - 3, py);
+      if (isPillar) {
+        // Tiny stone pillar
+        const ph = Math.max(28, b.h * 1.8);
+        g.fillStyle(0x2a1a48, 1);
+        g.fillRoundedRect(x - hw * 0.7, y - ph + hh, b.w * 0.7, ph, 5);
+        g.fillStyle(0x6b5cff, 0.85);
+        g.fillRoundedRect(x - hw * 0.55, y - ph + hh + 2, b.w * 0.55, ph - 4, 4);
+        g.fillStyle(0x9a8bb0, 0.9);
+        g.fillRoundedRect(x - hw * 0.75, y - ph + hh - 4, b.w * 0.85, 10, 3);
+        g.fillStyle(0xffd200, 0.7);
+        g.fillCircle(x, y - ph + hh + 6, 3);
+        g.fillStyle(0xffffff, 0.25);
+        g.fillRoundedRect(x - hw * 0.4, y - ph + hh + 6, b.w * 0.25, ph * 0.45, 2);
+      } else {
+        // Floating rock platform
+        g.fillStyle(0x3a2a58, 1);
+        g.fillEllipse(x, y + 2, b.w * 1.05, b.h * 1.1);
+        g.fillStyle(0x7a6a98, 1);
+        g.fillEllipse(x - 1, y - 2, b.w * 0.95, b.h * 0.9);
+        g.fillStyle(0xa89cc0, 0.85);
+        g.fillEllipse(x - 3, y - 4, b.w * 0.55, b.h * 0.45);
+        g.fillStyle(0xffffff, 0.2);
+        g.fillEllipse(x - 5, y - 5, b.w * 0.28, b.h * 0.22);
+        // Tiny moss accent
+        g.fillStyle(0x3ddc78, 0.55);
+        g.fillEllipse(x + hw * 0.25, y - 1, 6, 3.5);
       }
-      g.lineStyle(1.2, 0xa06a35, 0.45);
-      g.lineBetween(x - hw + 5, y - 1, x + hw - 5, y - 1);
-      g.lineBetween(x - hw + 7, y + 4, x + hw - 7, y + 4);
-
-      // Top varnish sheen
-      g.fillStyle(0xe8c090, 0.45);
-      g.fillRoundedRect(x - hw + 3, y - hh + 2, b.w - 6, Math.max(3, b.h * 0.32), 3);
-
-      // Metal corner brackets + nails
-      g.fillStyle(0x6a6a72, 0.9);
-      g.fillRect(x - hw + 2, y - hh + 2, 6, 6);
-      g.fillRect(x + hw - 8, y - hh + 2, 6, 6);
-      g.fillRect(x - hw + 2, y + hh - 8, 6, 6);
-      g.fillRect(x + hw - 8, y + hh - 8, 6, 6);
-      g.fillStyle(0x2a1a10, 0.9);
-      g.fillCircle(x - hw * 0.35, y, 2);
-      g.fillCircle(x + hw * 0.35, y, 2);
-      g.fillCircle(x, y - hh * 0.25, 1.6);
-      g.fillCircle(x, y + hh * 0.25, 1.6);
-      g.fillStyle(0xc0c0c8, 0.7);
-      g.fillCircle(x - hw * 0.35 - 0.4, y - 0.4, 0.7);
-      g.fillCircle(x + hw * 0.35 - 0.4, y - 0.4, 0.7);
     }
   }
 
@@ -822,106 +803,29 @@ export class BodySwapWorld {
       const y = oy + b.y + bob;
       const r = b.r * pulse * 1.15;
 
-      // Soft ground shadow
-      g.fillStyle(0x111111, 0.2);
-      g.fillEllipse(x, y + r + 4, r * 1.4, r * 0.45);
+      g.fillStyle(0x111111, 0.18);
+      g.fillEllipse(x, y + r + 4, r * 1.4, r * 0.4);
 
-      // Outer glow rings
-      fx.fillStyle(0xff8c00, 0.18);
-      fx.fillCircle(x, y, r + 14);
-      fx.lineStyle(2.5, 0xffe86a, 0.5 + Math.sin(time * 9) * 0.25);
-      fx.strokeCircle(x, y, r + 8);
-      fx.lineStyle(1.5, 0xffffff, 0.35);
-      fx.strokeCircle(x, y, r + 18 + Math.sin(time * 6) * 3);
+      fx.fillStyle(0xff8c00, 0.16);
+      fx.fillCircle(x, y, r + 12);
+      fx.lineStyle(2.2, 0xffe86a, 0.5 + Math.sin(time * 9) * 0.25);
+      fx.strokeCircle(x, y, r + 7);
 
-      // Glossy orb body
       g.fillStyle(0xff3b00, 0.45);
       g.fillCircle(x, y, r);
       g.fillStyle(0xff8c00, 0.75);
       g.fillCircle(x, y, r * 0.88);
       g.fillStyle(0xffb040, 0.85);
       g.fillCircle(x - r * 0.08, y - r * 0.08, r * 0.72);
-      // Specular
       g.fillStyle(0xffffff, 0.7);
       g.fillCircle(x - r * 0.32, y - r * 0.38, r * 0.28);
-      g.fillStyle(0xffffff, 0.35);
-      g.fillCircle(x + r * 0.22, y + r * 0.28, r * 0.14);
-      g.lineStyle(3, 0xffffff, 0.85);
+      g.lineStyle(2.5, 0xffffff, 0.85);
       g.strokeCircle(x, y, r);
-      g.lineStyle(2, 0xffe86a, 0.6);
-      g.strokeCircle(x, y, r * 0.92);
 
-      // Fire glyph
       g.fillStyle(0xff2200, 1);
       g.fillTriangle(x, y - r * 0.48, x - r * 0.3, y + r * 0.22, x + r * 0.3, y + r * 0.22);
       g.fillStyle(0xffe86a, 1);
       g.fillTriangle(x, y - r * 0.18, x - r * 0.15, y + r * 0.24, x + r * 0.15, y + r * 0.24);
-      g.fillStyle(0xffffff, 0.95);
-      g.fillCircle(x, y + r * 0.04, r * 0.1);
-    }
-  }
-
-  /** Curved targeting arrow from each local fighter to nearest living foe. */
-  private drawLocalTargetTelegraph(
-    fx: Phaser.GameObjects.Graphics,
-    ox: number,
-    oy: number,
-    players: BodySwapPlayerView[],
-    localIds: Set<string>,
-    time: number
-  ) {
-    for (const me of players) {
-      if (!me.alive || !localIds.has(me.id)) continue;
-      if ((me.cooldown ?? 0) > 0.05) continue;
-      let best: BodySwapPlayerView | null = null;
-      let bestD = Infinity;
-      for (const o of players) {
-        if (!o.alive || o.id === me.id) continue;
-        const d = Math.hypot(o.render.x - me.render.x, o.render.y - me.render.y);
-        if (d < bestD) {
-          bestD = d;
-          best = o;
-        }
-      }
-      if (!best) continue;
-
-      const ax = ox + me.render.x;
-      const ay = oy + me.render.y;
-      const bx = ox + best.render.x;
-      const by = oy + best.render.y;
-      const mx = (ax + bx) / 2;
-      const my = (ay + by) / 2 - 28 - Math.sin(time * 4) * 4;
-      const pulse = 0.55 + Math.sin(time * 6) * 0.25;
-
-      // Soft energy bubbles on both ends
-      fx.fillStyle(0xffffff, 0.12 * pulse);
-      fx.fillCircle(ax, ay - 6, 34);
-      fx.fillStyle(0xffe86a, 0.16 * pulse);
-      fx.fillCircle(bx, by - 6, 36);
-      fx.lineStyle(2.5, 0xffffff, 0.55 * pulse);
-      fx.strokeCircle(bx, by - 6, 30 + Math.sin(time * 8) * 3);
-
-      // Curved trail
-      fx.lineStyle(5, 0x111111, 0.35 * pulse);
-      this.strokeCurve(fx, ax, ay - 10, mx, my, bx, by - 10);
-      fx.lineStyle(3, 0xffffff, 0.85 * pulse);
-      this.strokeCurve(fx, ax, ay - 10, mx, my, bx, by - 10);
-      fx.lineStyle(2, 0xffe86a, 0.7 * pulse);
-      this.strokeCurve(fx, ax, ay - 10, mx, my, bx, by - 10);
-
-      // Arrow head at target
-      const ang = Math.atan2(by - my, bx - mx);
-      const hx = bx - Math.cos(ang) * 18;
-      const hy = by - 10 - Math.sin(ang) * 18;
-      fx.fillStyle(0xffffff, 0.95 * pulse);
-      fx.fillTriangle(
-        bx,
-        by - 10,
-        hx + Math.cos(ang + 1.4) * 10,
-        hy + Math.sin(ang + 1.4) * 10,
-        hx + Math.cos(ang - 1.4) * 10,
-        hy + Math.sin(ang - 1.4) * 10
-      );
     }
   }
 
@@ -935,7 +839,7 @@ export class BodySwapWorld {
     y1: number
   ) {
     fx.beginPath();
-    const segs = 16;
+    const segs = 10;
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       const u = 1 - t;
@@ -947,32 +851,76 @@ export class BodySwapWorld {
     fx.strokePath();
   }
 
+  /** Swap centerpiece: trail, dual rings, orbiting arrows, arrival bloom. */
   private drawSwapFx(fx: Phaser.GameObjects.Graphics, ox: number, oy: number, time: number) {
     for (const s of this.swapFx) {
       const a = Math.max(0, s.life / s.max);
+      const progress = 1 - a;
       const ax = ox + s.ax;
       const ay = oy + s.ay;
       const bx = ox + s.bx;
       const by = oy + s.by;
       const mx = (ax + bx) / 2;
-      const my = (ay + by) / 2 - 40 * a;
+      const my = (ay + by) / 2 - 48 * a;
 
-      fx.lineStyle(8, 0xffffff, a * 0.35);
-      this.strokeCurve(fx, ax, ay, mx, my, bx, by);
-      fx.lineStyle(4, s.colorA, a * 0.8);
-      this.strokeCurve(fx, ax, ay, mx, my, bx, by);
-      fx.lineStyle(4, s.colorB, a * 0.8);
-      this.strokeCurve(fx, bx, by, mx, my + 12, ax, ay);
+      // Dual-color swap trail (2 curves — was 3)
+      fx.lineStyle(7, s.colorA, a * 0.85);
+      this.strokeCurve(fx, ax, ay, mx, my - 6, bx, by);
+      fx.lineStyle(7, s.colorB, a * 0.85);
+      this.strokeCurve(fx, bx, by, mx, my + 14, ax, ay);
 
-      fx.fillStyle(0xffffff, a * 0.5);
-      fx.fillCircle(ax, ay, 22 * a);
-      fx.fillCircle(bx, by, 22 * a);
-      fx.fillStyle(0xffe86a, a * 0.4);
-      fx.fillCircle(mx, my, 16 + Math.sin(time * 20) * 4);
+      // Traveling spark along path
+      const tSpark = (progress * 1.4) % 1;
+      const u = 1 - tSpark;
+      const sx = u * u * ax + 2 * u * tSpark * mx + tSpark * tSpark * bx;
+      const sy = u * u * ay + 2 * u * tSpark * my + tSpark * tSpark * by;
+      fx.fillStyle(0xffffff, a * 0.9);
+      fx.fillCircle(sx, sy, 6);
+      fx.fillStyle(0xffe86a, a * 0.7);
+      fx.fillCircle(sx, sy, 10);
+
+      // Origin / destination rings
+      for (const [px, py, col] of [
+        [ax, ay, s.colorA],
+        [bx, by, s.colorB],
+      ] as const) {
+        fx.fillStyle(0xffffff, a * 0.35);
+        fx.fillCircle(px, py, 28 * a);
+        fx.lineStyle(3.5, col, a * 0.9);
+        fx.strokeCircle(px, py, 22 + progress * 28);
+        fx.lineStyle(2, 0xffe86a, a * 0.7);
+        fx.strokeCircle(px, py, 14 + progress * 18);
+      }
+
+      // Orbiting swap arrows at midpoint
+      for (let i = 0; i < 2; i++) {
+        const a0 = time * 8 + i * Math.PI + progress * 2;
+        const rr = 36;
+        const x1 = mx + Math.cos(a0) * rr;
+        const y1 = my + Math.sin(a0) * rr * 0.65;
+        const x2 = mx + Math.cos(a0 + 0.9) * rr;
+        const y2 = my + Math.sin(a0 + 0.9) * rr * 0.65;
+        fx.lineStyle(4, 0xffffff, a);
+        fx.lineBetween(x1, y1, x2, y2);
+        const nx = Math.cos(a0 + 0.9);
+        const ny = Math.sin(a0 + 0.9);
+        fx.fillStyle(0xffffff, a);
+        fx.fillTriangle(
+          x2,
+          y2,
+          x2 - nx * 11 + -ny * 6,
+          y2 - ny * 11 + nx * 6,
+          x2 - nx * 11 - -ny * 6,
+          y2 - ny * 11 - nx * 6
+        );
+      }
+
+      fx.fillStyle(0xffe86a, a * 0.45);
+      fx.fillCircle(mx, my, 14 + Math.sin(time * 18) * 4);
     }
   }
 
-  /** Big white swirl + directional arrows — mockup swap VFX. */
+  /** Big swirl + directional arrows when initiating a swap. */
   private drawSwapBurst(
     fx: Phaser.GameObjects.Graphics,
     x: number,
@@ -984,40 +932,36 @@ export class BodySwapWorld {
     const pulse = 0.65 + Math.sin(time * 20) * 0.35;
     const a = intensity * pulse;
 
-    // Soft bloom
-    fx.fillStyle(0xffffff, 0.12 * a);
-    fx.fillCircle(x, y, 70);
-    fx.fillStyle(0xffe86a, 0.1 * a);
+    fx.fillStyle(0xffffff, 0.14 * a);
+    fx.fillCircle(x, y, 72);
+    fx.fillStyle(0xffe86a, 0.12 * a);
     fx.fillCircle(x, y, 52);
 
-    // Concentric swirl rings
-    for (let ring = 0; ring < 3; ring++) {
-      const rr = 28 + ring * 14 + Math.sin(time * 16 + ring) * 4;
-      fx.lineStyle(4.5 - ring, ring === 0 ? 0xffffff : 0xffe86a, a * (0.95 - ring * 0.2));
-      fx.beginPath();
-      const segs = 28;
-      for (let i = 0; i <= segs; i++) {
-        const t = i / segs;
-        const ang = time * 5 + ring * 0.8 + t * Math.PI * 1.65;
-        const rad = rr + Math.sin(t * Math.PI * 4 + time * 8) * 3;
-        const px = x + Math.cos(ang) * rad;
-        const py = y + Math.sin(ang) * rad * 0.72;
-        if (i === 0) fx.moveTo(px, py);
-        else fx.lineTo(px, py);
-      }
-      fx.strokePath();
+    // One spiral + two orbit arrows (was 3 spirals × 28 segs + 4 arrows + 8 dots)
+    const rr = 34 + Math.sin(time * 16) * 4;
+    fx.lineStyle(4, 0xffffff, a * 0.9);
+    fx.beginPath();
+    const segs = 14;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const ang = time * 5 + t * Math.PI * 1.65;
+      const rad = rr + Math.sin(t * Math.PI * 4 + time * 8) * 3;
+      const px = x + Math.cos(ang) * rad;
+      const py = y + Math.sin(ang) * rad * 0.72;
+      if (i === 0) fx.moveTo(px, py);
+      else fx.lineTo(px, py);
     }
+    fx.strokePath();
+    fx.lineStyle(2.5, 0xffe86a, a * 0.75);
+    fx.strokeCircle(x, y, 42);
 
-    // Bold directional arrows orbiting
-    for (let i = 0; i < 4; i++) {
-      const a0 = time * 7 + (i * Math.PI) / 2;
-      const r = 44;
+    for (let i = 0; i < 2; i++) {
+      const a0 = time * 7 + i * Math.PI;
+      const r = 46;
       const x1 = x + Math.cos(a0) * r;
       const y1 = y + Math.sin(a0) * r * 0.72;
       const x2 = x + Math.cos(a0 + 0.85) * r;
       const y2 = y + Math.sin(a0 + 0.85) * r * 0.72;
-      fx.lineStyle(5, 0x111111, a * 0.5);
-      fx.lineBetween(x1, y1, x2, y2);
       fx.lineStyle(3.5, 0xffffff, a);
       fx.lineBetween(x1, y1, x2, y2);
       const nx = Math.cos(a0 + 0.85);
@@ -1033,51 +977,17 @@ export class BodySwapWorld {
         x2 - nx * 12 - px * 7,
         y2 - ny * 12 - py * 7
       );
-      fx.fillStyle(0xffe86a, a * 0.7);
-      fx.fillCircle(x1, y1, 3);
-    }
-
-    // Sparkles
-    for (let i = 0; i < 8; i++) {
-      const ang = time * 4 + i * 0.8;
-      const rad = 36 + (i % 3) * 10;
-      fx.fillStyle(0xffffff, a * (0.5 + (i % 2) * 0.4));
-      fx.fillCircle(x + Math.cos(ang) * rad, y + Math.sin(ang) * rad * 0.7, 2 + (i % 3));
     }
   }
 
   private drawFireAura(fx: Phaser.GameObjects.Graphics, x: number, y: number, time: number) {
     const pulse = 0.45 + Math.sin(time * 12) * 0.2;
     fx.fillStyle(0xff3b00, 0.2 * pulse);
-    fx.fillCircle(x, y - 8, 40);
+    fx.fillCircle(x, y - 8, 38);
     fx.fillStyle(0xff8c00, 0.25 * pulse);
-    fx.fillCircle(x, y - 12, 26);
-    fx.lineStyle(2.5, 0xffe86a, 0.55 + pulse * 0.3);
-    fx.strokeCircle(x, y - 6, 32 + Math.sin(time * 10) * 3);
-  }
-
-  /** Midpoint clash spark only — no bar between fighters (that looked like fused swords). */
-  private drawClashTelegraph(
-    fx: Phaser.GameObjects.Graphics,
-    ox: number,
-    oy: number,
-    a: BodySwapPlayerView,
-    b: BodySwapPlayerView,
-    time: number
-  ) {
-    const ax = ox + a.render.x;
-    const ay = oy + a.render.y;
-    const bx = ox + b.render.x;
-    const by = oy + b.render.y;
-    const mx = (ax + bx) / 2;
-    const my = (ay + by) / 2;
-    const pulse = 0.4 + Math.sin(time * 20) * 0.25;
-    const fireClash = (a.fireBuff ?? 0) > 0 || (b.fireBuff ?? 0) > 0;
-
-    fx.fillStyle(fireClash ? 0xff8c00 : 0xffe86a, pulse * 0.45);
-    fx.fillCircle(mx, my, 8 + Math.sin(time * 26) * 2.5);
-    fx.lineStyle(2, 0xffffff, pulse * 0.7);
-    fx.strokeCircle(mx, my, 12);
+    fx.fillCircle(x, y - 12, 24);
+    fx.lineStyle(2.2, 0xffe86a, 0.55 + pulse * 0.3);
+    fx.strokeCircle(x, y - 6, 30 + Math.sin(time * 10) * 3);
   }
 
   private drawMotionTrail(
@@ -1087,28 +997,28 @@ export class BodySwapWorld {
     ip: BodySwapPlayerView
   ) {
     if (ip.trail.length < 2) return;
-    for (let i = 0; i < ip.trail.length; i++) {
+    // Draw every other point — cheaper motion ghost
+    for (let i = 0; i < ip.trail.length; i += 2) {
       const t = ip.trail[i];
-      const a = (i / ip.trail.length) * 0.35;
+      const a = (i / ip.trail.length) * 0.22;
       fx.fillStyle(this.hex(ip.color), a);
-      fx.fillCircle(ox + t.x, oy + t.y, 4 + i * 0.5);
+      fx.fillCircle(ox + t.x, oy + t.y, 3 + i * 0.3);
     }
   }
 
   private drawSwordTrails(fx: Phaser.GameObjects.Graphics, ox: number, oy: number) {
+    // Per-player tip trails only — never join tips across fighters.
     for (const trails of this.swordTrailsByPlayer.values()) {
       for (let i = 0; i < trails.length - 1; i++) {
         const a = trails[i];
         const b = trails[i + 1];
         if (a.life <= 0 || b.life <= 0) continue;
-        const alpha = Math.min(a.life, b.life) / (a.fire ? 0.22 : 0.14);
+        const alpha = Math.min(a.life, b.life) / (a.fire ? 0.18 : 0.12);
         if (a.fire) {
-          fx.lineStyle(6, 0xff3b00, alpha * 0.35);
+          fx.lineStyle(5, 0xff3b00, alpha * 0.35);
           fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
         }
-        fx.lineStyle(4, 0xffffff, alpha * 0.45);
-        fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
-        fx.lineStyle(2.2, a.color, alpha * 0.7);
+        fx.lineStyle(2.4, a.color, alpha * 0.7);
         fx.lineBetween(ox + a.x, oy + a.y, ox + b.x, oy + b.y);
       }
     }
@@ -1117,7 +1027,10 @@ export class BodySwapWorld {
   private drawLocalParticles(fx: Phaser.GameObjects.Graphics, ox: number, oy: number) {
     for (const p of this.particles) {
       const a = Math.max(0, p.life / (p.max || 0.7));
-      if (p.kind === 'spark' || p.kind === 'ember' || p.kind === 'bubble') {
+      if (p.kind === 'mote') {
+        fx.fillStyle(p.color, a * 0.45);
+        fx.fillCircle(ox + p.x, oy + p.y, p.size * a);
+      } else if (p.kind === 'spark' || p.kind === 'ember' || p.kind === 'bubble') {
         fx.fillStyle(p.color, a);
         fx.fillCircle(ox + p.x, oy + p.y, p.size * a);
       } else if (p.kind === 'paint' || p.kind === 'puff') {
@@ -1137,14 +1050,14 @@ export class BodySwapWorld {
     ip: BodySwapPlayerView,
     vis: HpVisual
   ) {
-    const w = 50;
-    const h = 10;
+    const w = 48;
+    const h = 9;
     const max = Math.max(1, ip.maxHp);
     const t = Phaser.Math.Clamp(vis.display / max, 0, 1);
     const chip = Phaser.Math.Clamp(vis.chip / max, 0, 1);
 
     g.fillStyle(0x111111, 1);
-    g.fillRoundedRect(x - w / 2 - 3, y - h / 2 - 3, w + 6, h + 6, 5);
+    g.fillRoundedRect(x - w / 2 - 2.5, y - h / 2 - 2.5, w + 5, h + 5, 5);
     g.fillStyle(0x2a1a48, 1);
     g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 3);
 
@@ -1159,11 +1072,11 @@ export class BodySwapWorld {
       g.fillStyle(fill, 1);
       g.fillRoundedRect(x - w / 2, y - h / 2, Math.max(3, w * t), h, 3);
       g.fillStyle(0xffffff, 0.4 + vis.pulse * 0.35);
-      g.fillRoundedRect(x - w / 2 + 1, y - h / 2 + 1, Math.max(1, w * t - 2), 3, 2);
+      g.fillRoundedRect(x - w / 2 + 1, y - h / 2 + 1, Math.max(1, w * t - 2), 2.5, 2);
     }
 
     if (vis.pulse > 0) {
-      g.lineStyle(2.5, 0xff3b3b, vis.pulse);
+      g.lineStyle(2.2, 0xff3b3b, vis.pulse);
       g.strokeRoundedRect(x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4, 4);
     }
   }
@@ -1176,9 +1089,9 @@ export class BodySwapWorld {
     deathT: number
   ) {
     g.fillStyle(0x111111, 0.28 * deathT);
-    g.fillEllipse(x, y + 14, 30, 10);
-    g.fillStyle(this.hex(color), 0.15 * deathT);
-    g.fillCircle(x, y, 22);
+    g.fillEllipse(x, y + 14, 28, 9);
+    g.fillStyle(this.hex(color), 0.12 * deathT);
+    g.fillCircle(x, y, 20);
   }
 
   private drawShuffleSpectacle(
@@ -1192,13 +1105,13 @@ export class BodySwapWorld {
     const alpha = Math.min(1, bannerT * 1.5);
     const pop = 1 + Math.sin(Math.min(1, 1.6 - bannerT) * Math.PI) * 0.12;
 
-    overlay.fillStyle(0x1a0a40, 0.35 * alpha);
+    overlay.fillStyle(0x1a0a40, 0.3 * alpha);
     overlay.fillRect(cx - 500, cy - 400, 1000, 800);
 
     for (let i = 0; i < 4; i++) {
       const cols = [0x6b5cff, 0xffd200, 0xff3b3b, 0x2ed33c];
       const r = 40 + (1.6 - bannerT) * 120 + i * 28;
-      fx.lineStyle(6 - i, cols[i], alpha * (0.7 - i * 0.12));
+      fx.lineStyle(5 - i, cols[i], alpha * (0.7 - i * 0.12));
       fx.strokeCircle(cx, cy - 40, r * pop);
     }
 
@@ -1211,7 +1124,7 @@ export class BodySwapWorld {
     overlay.fillStyle(0xffffff, 0.28 * alpha);
     overlay.fillRoundedRect(cx - 148 * pop, cy - 118, 296 * pop, 16, 10);
 
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 18; i++) {
       const a = time * 5 + i * 0.55;
       const cols = [0x0095ff, 0xffd200, 0xff3b3b, 0x2ed33c, 0x8e2de2];
       fx.fillStyle(cols[i % cols.length], alpha * 0.95);
@@ -1220,8 +1133,5 @@ export class BodySwapWorld {
       if (i % 3 === 0) fx.fillRect(rx, ry, 5, 8);
       else fx.fillCircle(rx, ry, 3 + (i % 3));
     }
-
-    overlay.fillStyle(0x111111, 0.55 * alpha);
-    overlay.fillEllipse(cx, cy + 40, 120 * pop, 18);
   }
 }

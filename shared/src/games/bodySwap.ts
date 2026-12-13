@@ -19,8 +19,8 @@ import {
 
 export const BODY_SWAP_ARENA_W = 720;
 export const BODY_SWAP_ARENA_H = 480;
-/** Party pacing — snappy float duel (was ~182; ~280 reads arcade-fast). */
-export const BODY_SWAP_SPEED = 280;
+/** Party pacing — snappy float duel (was ~182 → 280; 380 feels zippy). */
+export const BODY_SWAP_SPEED = 380;
 export const BODY_SWAP_PLAYER_RADIUS = 14;
 
 export {
@@ -79,23 +79,15 @@ export type BodySwapBoard = {
 };
 
 /**
- * Scattered cover platforms — very small planks across the floating arena.
- * Layout is fixed so client/server stay in sync without seeding boards.
+ * Sparse sky-arena cover — a few tiny floating rocks/pillars only.
+ * Large open play space; layout fixed so client/server stay in sync.
  */
 export const BODY_SWAP_BOARDS: readonly BodySwapBoard[] = [
-  { id: 'b0', x: 150, y: 110, w: 54, h: 20 },
-  { id: 'b1', x: 340, y: 78, w: 48, h: 18 },
-  { id: 'b2', x: 560, y: 118, w: 56, h: 20 },
-  { id: 'b3', x: 88, y: 230, w: 50, h: 18 },
-  { id: 'b4', x: 250, y: 198, w: 42, h: 16 },
-  { id: 'b5', x: 455, y: 220, w: 52, h: 18 },
-  { id: 'b6', x: 630, y: 248, w: 46, h: 18 },
-  { id: 'b7', x: 170, y: 360, w: 54, h: 20 },
-  { id: 'b8', x: 360, y: 330, w: 58, h: 20 },
-  { id: 'b9', x: 545, y: 372, w: 50, h: 18 },
-  { id: 'b10', x: 300, y: 275, w: 40, h: 16 },
-  { id: 'b11', x: 490, y: 145, w: 42, h: 16 },
-  { id: 'b12', x: 210, y: 290, w: 38, h: 16 },
+  { id: 'b0', x: 168, y: 128, w: 36, h: 22 },
+  { id: 'b1', x: 548, y: 118, w: 34, h: 20 },
+  { id: 'b2', x: 360, y: 240, w: 40, h: 24 },
+  { id: 'b3', x: 140, y: 352, w: 32, h: 20 },
+  { id: 'b4', x: 580, y: 348, w: 34, h: 22 },
 ];
 
 export type BodySwapBubble = {

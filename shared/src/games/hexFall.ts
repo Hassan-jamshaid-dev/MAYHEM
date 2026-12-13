@@ -12,7 +12,7 @@ export const HEX_RADIUS = 7;
 export const HEX_ROWS = HEX_RADIUS * 2 + 1;
 export const HEX_COLS = HEX_RADIUS * 2 + 1;
 /** Time from step → tile vanishes. Short fair warn, then gone. */
-export const HEX_FALL_DELAY_MS = 700;
+export const HEX_FALL_DELAY_MS = 1100;
 /** Stacked platform count (top → bottom). */
 export const HEX_LAYER_COUNT = 4;
 /** Vertical world gap between layer centers (sim is 2D; client maps this to 3D height). */

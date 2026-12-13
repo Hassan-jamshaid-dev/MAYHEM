@@ -108,12 +108,13 @@ function BodySwapArt() {
     <svg viewBox="0 0 220 120" width="100%" height="100%" aria-hidden>
       <defs>
         <linearGradient id="bsSky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#3ECF7A" />
-          <stop offset="100%" stopColor="#1F9A58" />
+          <stop offset="0%" stopColor="#5EC8FF" />
+          <stop offset="45%" stopColor="#6B5CFF" />
+          <stop offset="100%" stopColor="#2A0B5C" />
         </linearGradient>
         <linearGradient id="bsFloor" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#E0B46E" />
-          <stop offset="100%" stopColor="#8B5E34" />
+          <stop offset="0%" stopColor="#5538A0" />
+          <stop offset="100%" stopColor="#3F2488" />
         </linearGradient>
         <linearGradient id="bsArrow" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#FFE86A" />
@@ -121,24 +122,34 @@ function BodySwapArt() {
         </linearGradient>
       </defs>
       <rect x="10" y="12" width="200" height="96" rx="16" fill="url(#bsSky)" stroke="#111" strokeWidth="3.5" />
-      <rect x="28" y="48" width="164" height="52" rx="12" fill="url(#bsFloor)" stroke="#111" strokeWidth="3" />
-      <ellipse cx="110" cy="98" rx="62" ry="8" fill="#000" opacity="0.18" />
-      {/* torches */}
-      <circle cx="48" cy="42" r="6" fill="#FF8C00" opacity="0.7" />
-      <circle cx="172" cy="42" r="6" fill="#FF8C00" opacity="0.7" />
-      <Stick x={54} y={58} color="#FF3B3B" scale={1.05} pose="wave" />
-      <Stick x={166} y={58} color="#0095FF" scale={1.05} pose="jump" />
-      <path d="M70 48 L90 30" stroke="#111" strokeWidth="5" strokeLinecap="round" />
-      <path d="M70 48 L90 30" stroke="#EEF2FA" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M150 48 L130 30" stroke="#111" strokeWidth="5" strokeLinecap="round" />
-      <path d="M150 48 L130 30" stroke="#EEF2FA" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="110" cy="62" r="10" fill="#FFE86A" opacity="0.55" stroke="#fff" strokeWidth="2" />
-      <g transform="translate(110 62)">
-        <circle cx="0" cy="0" r="16" fill="url(#bsArrow)" stroke="#111" strokeWidth="3" />
+      {/* cloud sea below */}
+      <ellipse cx="60" cy="98" rx="36" ry="10" fill="#fff" opacity="0.35" />
+      <ellipse cx="150" cy="100" rx="42" ry="11" fill="#fff" opacity="0.3" />
+      {/* floating arena */}
+      <ellipse cx="110" cy="92" rx="78" ry="10" fill="#1A0A40" opacity="0.35" />
+      <rect x="32" y="46" width="156" height="46" rx="14" fill="url(#bsFloor)" stroke="#111" strokeWidth="3" />
+      <rect x="32" y="46" width="156" height="46" rx="14" fill="none" stroke="#FFD200" strokeWidth="2" />
+      {/* sparse rocks */}
+      <ellipse cx="58" cy="68" rx="10" ry="6" fill="#7A6A98" stroke="#111" strokeWidth="1.4" />
+      <ellipse cx="162" cy="72" rx="9" ry="5" fill="#7A6A98" stroke="#111" strokeWidth="1.4" />
+      <Stick x={62} y={54} color="#FF3B3B" scale={0.95} pose="wave" />
+      <Stick x={158} y={54} color="#0095FF" scale={0.95} pose="jump" />
+      {/* headbands */}
+      <path d="M52 44 H70" stroke="#8B1A1A" strokeWidth="3" strokeLinecap="round" />
+      <path d="M148 42 H166" stroke="#004A9A" strokeWidth="3" strokeLinecap="round" />
+      {/* swords */}
+      <path d="M74 48 L92 28" stroke="#111" strokeWidth="5" strokeLinecap="round" />
+      <path d="M74 48 L92 28" stroke="#EEF2FA" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M146 48 L128 28" stroke="#111" strokeWidth="5" strokeLinecap="round" />
+      <path d="M146 48 L128 28" stroke="#EEF2FA" strokeWidth="2.4" strokeLinecap="round" />
+      {/* swap VFX */}
+      <circle cx="110" cy="58" r="12" fill="#FFE86A" opacity="0.45" stroke="#fff" strokeWidth="2" />
+      <g transform="translate(110 58)">
+        <circle cx="0" cy="0" r="15" fill="url(#bsArrow)" stroke="#111" strokeWidth="2.8" />
         <path
           d="M-8 -3 H7 M7 -3 L4 -6 M7 -3 L4 0 M8 5 H-7 M-7 5 L-4 2 M-7 5 L-4 8"
           stroke="#111"
-          strokeWidth="2.6"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
