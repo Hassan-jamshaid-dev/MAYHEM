@@ -379,7 +379,7 @@ export class MayhemGameScene extends Phaser.Scene {
           Sfx.tileActivate();
         }
         if (!t.solid && (this.lastFalling.has(t.key) || this.knownSolid.has(t.key))) {
-          const col = HexFallWorld.palette(t.key);
+          const col = HexFallWorld.palette(t.layer ?? 0);
           this.burst(t.x, t.y, 0xb24bff, 16);
           this.burst(t.x, t.y, 0xff8c00, 10);
           this.burst(t.x, t.y, col, 8);

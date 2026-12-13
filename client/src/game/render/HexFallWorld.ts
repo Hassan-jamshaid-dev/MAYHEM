@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { HEX_LAYER_COUNT, HEX_RADIUS } from '@mayhem/shared';
+import { HEX_LAYER_COUNT, HEX_LAYER_COLORS, HEX_RADIUS, hexLayerColor } from '@mayhem/shared';
 
 /** Reused scratch verts — never allocate hex rings in the hot path. */
 const HEX_PTS: Array<{ x: number; y: number }> = [
@@ -17,7 +17,7 @@ const HEX_SIDE: Array<{ x: number; y: number }> = [
   { x: 0, y: 0 },
 ];
 const TMP_COLOR = new Phaser.Display.Color();
-const TILE_PALETTE = [0x9b4dff, 0xffd200, 0x00aeff, 0xb24bff, 0xffe86a, 0x3dbfff];
+const TILE_PALETTE = [...HEX_LAYER_COLORS];
 
 export type HexFallTile = {
   key: string;
@@ -132,9 +132,11 @@ function hexColor(c: string): number {
  * Scene owns stickmen / labels; this module owns sky, arena, tiles, debris, trails.
  */
 export const HexFallWorld = {
-  palette(key: string): number {
+  palette(layerOrKey: number | string): number {
+    if (typeof layerOrKey === 'number') return hexLayerColor(layerOrKey);
+    // Legacy key hash path — prefer layer when available
     let h = 0;
-    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+    for (let i = 0; i < layerOrKey.length; i++) h = (h * 31 + layerOrKey.charCodeAt(i)) | 0;
     return TILE_PALETTE[Math.abs(h) % TILE_PALETTE.length];
   },
 
@@ -143,7 +145,8 @@ export const HexFallWorld = {
     return {
       // Stronger foreshortening so 4 rungs read as true depth
       scale: 1 - t * 0.4,
-      yOff: -92 + t * 188,
+      // Bigger vertical separation between layers (matches taller 3D stack feel)
+      yOff: -120 + t * 260,
       alpha: 1 - t * 0.2,
       ySquash: 0.88 - t * 0.1,
     };
@@ -311,12 +314,13 @@ export const HexFallWorld = {
         const occupied = occupiedKeys?.has(t.key) ?? false;
         const drop = warn ? Math.sin(time * 26) * 3.2 : 0;
         const p = HexFallWorld.project(cx, cy, t.x, t.y + drop / ws, layer, hexRadius, layerCount);
-        const base = HexFallWorld.palette(t.key);
+        const base = HexFallWorld.palette(t.layer ?? 0);
         const pulse = warn ? 0.55 + Math.sin(time * 18) * 0.4 : occupied ? 0.25 : 0;
         const pop = warn ? 0.55 + Math.sin(time * 20) * 0.45 : 0;
         const alpha = (warn ? 0.72 + Math.sin(time * 15) * 0.22 : 1) * p.alpha;
-        const face = warn ? 0xff8c00 : occupied ? lighten(base, 18) : base;
-        const hexSize = 35 * p.scale;
+        const face = warn ? lighten(base, 22) : occupied ? lighten(base, 18) : base;
+        // Near edge-to-edge fill (~HEX_TILE_FILL 1.0)
+        const hexSize = 38 * p.scale;
         drawPremiumHex(g, p.x, p.y, hexSize, face, alpha, pop, pulse, warn, layer === layerCount - 1, time);
         if (warn) drawWarnFx(fx, p.x, p.y, hexSize, pulse, time);
       }

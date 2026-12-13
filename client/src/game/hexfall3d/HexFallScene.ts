@@ -9,8 +9,10 @@ import {
 import { Sfx } from '../sfx';
 import {
   getHexGeometry,
+  getHexOutlineGeometry,
   LAYER_GAP,
   simToWorld,
+  TILE_OUTLINE_SCALE,
   TILE_THICKNESS,
   disposeSharedGeometry,
 } from './hexGeometry';
@@ -23,11 +25,11 @@ const FOLLOW_FOV = 48;
 const FOLLOW_HEIGHT = 125;
 const FOLLOW_DIST = 168;
 
-/** Offline overview — frame all 4 layers tightly (arena fills the view). */
-const OVERVIEW_FOV = 42;
-const OVERVIEW_HEIGHT_SCALE = 0.52;
-const OVERVIEW_DIST_SCALE = 0.58;
-const OVERVIEW_LOOK_Y_FACTOR = 0.35;
+/** Offline overview — very wide / pulled back so all players + all layers are visible. */
+const OVERVIEW_FOV = 62;
+const OVERVIEW_HEIGHT_SCALE = 1.05;
+const OVERVIEW_DIST_SCALE = 1.15;
+const OVERVIEW_LOOK_Y_FACTOR = 0.45;
 const PLAYER_Y_LIFT = TILE_THICKNESS * 0.5 + 3.5;
 
 /** ~169 hexes/layer × 4 layers + headroom */
@@ -113,6 +115,8 @@ export class HexFallScene {
   private tileCount = 0;
   private tileMesh: THREE.InstancedMesh;
   private tileMat: THREE.MeshLambertMaterial;
+  private outlineMesh: THREE.InstancedMesh;
+  private outlineMat: THREE.MeshBasicMaterial;
 
   private fallSlots: FallSlot[] = [];
   private fallMesh: THREE.InstancedMesh;
@@ -169,7 +173,7 @@ export class HexFallScene {
     this.renderer.shadowMap.enabled = false;
     this.renderer.info.autoReset = true;
 
-    this.camera = new THREE.PerspectiveCamera(FOLLOW_FOV, width / height, 2, 1100);
+    this.camera = new THREE.PerspectiveCamera(FOLLOW_FOV, width / height, 2, 2400);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
 
@@ -189,10 +193,27 @@ export class HexFallScene {
     this.tileMesh.count = 0;
     for (let i = 0; i < MAX_TILES; i++) {
       this.tileMesh.setMatrixAt(i, this.hideMatrix);
-      this.tileMesh.setColorAt(i, this.tmpColor.setHex(0x9b4dff));
+      this.tileMesh.setColorAt(i, this.tmpColor.setHex(0x2f7bff));
     }
     if (this.tileMesh.instanceColor) this.tileMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.tileMesh);
+
+    // —— Black hex border lines (instanced edge ring, 1 draw) ——
+    this.outlineMat = new THREE.MeshBasicMaterial({
+      color: 0x0a0a0a,
+      depthWrite: true,
+    });
+    this.outlineMesh = new THREE.InstancedMesh(getHexOutlineGeometry(), this.outlineMat, MAX_TILES);
+    this.outlineMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.outlineMesh.frustumCulled = false;
+    this.outlineMesh.castShadow = false;
+    this.outlineMesh.receiveShadow = false;
+    this.outlineMesh.count = 0;
+    this.outlineMesh.renderOrder = 2;
+    for (let i = 0; i < MAX_TILES; i++) {
+      this.outlineMesh.setMatrixAt(i, this.hideMatrix);
+    }
+    this.scene.add(this.outlineMesh);
 
     // —— Falling debris pool (1 draw call) ——
     this.fallMat = new THREE.MeshBasicMaterial({
@@ -447,11 +468,16 @@ export class HexFallScene {
       }
     }
 
-    if (matrixDirty) this.tileMesh.instanceMatrix.needsUpdate = true;
+    if (matrixDirty) {
+      this.tileMesh.instanceMatrix.needsUpdate = true;
+      this.outlineMesh.instanceMatrix.needsUpdate = true;
+    }
     if (colorDirty && this.tileMesh.instanceColor) {
       this.tileMesh.instanceColor.needsUpdate = true;
     }
-    this.tileMesh.count = Math.max(this.tileCount, 1);
+    const count = Math.max(this.tileCount, 1);
+    this.tileMesh.count = count;
+    this.outlineMesh.count = count;
   }
 
   tick = () => {
@@ -478,10 +504,11 @@ export class HexFallScene {
     this.players.clear();
 
     this.tileMat.dispose();
+    this.outlineMat.dispose();
     this.fallMat.dispose();
     this.particleMat.dispose();
     this.particleMesh.geometry.dispose();
-    this.scene.remove(this.tileMesh, this.fallMesh, this.particleMesh);
+    this.scene.remove(this.tileMesh, this.outlineMesh, this.fallMesh, this.particleMesh);
     // Shared hex geo disposed via disposeSharedGeometry — don't dispose twice on fallMesh
 
     for (const m of this.railMats) m.dispose();
@@ -505,7 +532,7 @@ export class HexFallScene {
         index = MAX_TILES - 1;
       }
     }
-    const base = new THREE.Color(tilePaletteColor(t.key));
+    const base = new THREE.Color(tilePaletteColor(t.layer));
     const slot: TileSlot = {
       key: t.key,
       index,
@@ -521,7 +548,9 @@ export class HexFallScene {
     };
     if (t.solid) this.writeTileRest(slot);
     else this.writeTileHidden(slot);
-    this.tileMesh.count = Math.max(this.tileCount, index + 1);
+    const count = Math.max(this.tileCount, index + 1);
+    this.tileMesh.count = count;
+    this.outlineMesh.count = count;
     return slot;
   }
 
@@ -533,10 +562,22 @@ export class HexFallScene {
     this.dummy.updateMatrix();
     this.tileMesh.setMatrixAt(slot.index, this.dummy.matrix);
     this.tileMesh.setColorAt(slot.index, slot.baseColor);
+    this.writeOutlineFromDummy(slot.index);
+  }
+
+  private writeOutlineFromDummy(index: number) {
+    // Match tile pose; slight XZ inflate so black borders sit on seams
+    this.dummy.scale.x *= TILE_OUTLINE_SCALE;
+    this.dummy.scale.z *= TILE_OUTLINE_SCALE;
+    this.dummy.updateMatrix();
+    this.outlineMesh.setMatrixAt(index, this.dummy.matrix);
+    this.dummy.scale.x /= TILE_OUTLINE_SCALE;
+    this.dummy.scale.z /= TILE_OUTLINE_SCALE;
   }
 
   private writeTileHidden(slot: TileSlot) {
     this.tileMesh.setMatrixAt(slot.index, this.hideMatrix);
+    this.outlineMesh.setMatrixAt(slot.index, this.hideMatrix);
   }
 
   /**
@@ -616,6 +657,7 @@ export class HexFallScene {
       this.dummy.scale.set(pop * (1 - w.urgency * 0.08), squashY, pop * (1 - w.urgency * 0.08));
       this.dummy.updateMatrix();
       this.tileMesh.setMatrixAt(slot.index, this.dummy.matrix);
+      this.writeOutlineFromDummy(slot.index);
       matrixDirty = true;
       slot.dirty = true;
 
@@ -625,7 +667,10 @@ export class HexFallScene {
       }
     }
 
-    if (matrixDirty) this.tileMesh.instanceMatrix.needsUpdate = true;
+    if (matrixDirty) {
+      this.tileMesh.instanceMatrix.needsUpdate = true;
+      this.outlineMesh.instanceMatrix.needsUpdate = true;
+    }
     if (colorDirty && this.tileMesh.instanceColor) {
       this.tileMesh.instanceColor.needsUpdate = true;
     }
@@ -835,10 +880,11 @@ export class HexFallScene {
     this.camTarget.lerp(desiredTarget, 1 - Math.exp(-2.8 * dt));
 
     const extent = HEX_SIZE * Math.sqrt(3) * Math.max(HEX_RADIUS, 4);
+    const stack = this.layerCount * LAYER_GAP;
     const desiredPos = new THREE.Vector3(
-      this.camTarget.x + extent * 0.08,
-      extent * OVERVIEW_HEIGHT_SCALE + this.layerCount * LAYER_GAP * 0.35,
-      this.camTarget.z + extent * OVERVIEW_DIST_SCALE
+      this.camTarget.x + extent * 0.05,
+      extent * OVERVIEW_HEIGHT_SCALE + stack * 0.7,
+      this.camTarget.z + extent * OVERVIEW_DIST_SCALE + stack * 0.2
     );
     this.camPos.lerp(desiredPos, 1 - Math.exp(-2.2 * dt));
   }

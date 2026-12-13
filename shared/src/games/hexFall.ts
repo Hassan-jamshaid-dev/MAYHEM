@@ -4,19 +4,19 @@ import type { Vec2 } from '../types';
 export const HEX_SIZE = 38;
 /**
  * Visual tile fill of the cell (circumradius = HEX_SIZE * fill).
- * Lower = wider gutter between hexes. Was ~0.92 (near edge-to-edge).
+ * 1.0 = edge-to-edge continuous floor (no gutters).
  */
-export const HEX_TILE_FILL = 0.72;
+export const HEX_TILE_FILL = 1.0;
 /** Axial radius of the playable hexagon (cols/rows = 2R+1). Was 5. */
 export const HEX_RADIUS = 7;
 export const HEX_ROWS = HEX_RADIUS * 2 + 1;
 export const HEX_COLS = HEX_RADIUS * 2 + 1;
-/** Time from step → tile vanishes. Longer so tiles feel fair, not sluggish. */
-export const HEX_FALL_DELAY_MS = 1500;
+/** Time from step → tile vanishes. Short fair warn, then gone. */
+export const HEX_FALL_DELAY_MS = 700;
 /** Stacked platform count (top → bottom). */
 export const HEX_LAYER_COUNT = 4;
-/** Vertical world gap between layer centers (sim is 2D; client maps this to foreshortening). */
-export const HEX_LAYER_SPACING = 70;
+/** Vertical world gap between layer centers (sim is 2D; client maps this to 3D height). */
+export const HEX_LAYER_SPACING = 130;
 export const HEX_PLAYER_RADIUS = 14;
 /**
  * Horizontal move speed (units/sec).
@@ -25,6 +25,12 @@ export const HEX_PLAYER_RADIUS = 14;
 export const HEX_MOVE_SPEED = 148;
 /** How close a player must be to a tile center to count as supported. */
 export const HEX_SUPPORT_RADIUS = HEX_SIZE * HEX_TILE_FILL * 0.95;
+
+/**
+ * Per-layer face colors (top → bottom).
+ * Layer 0 blue, 1 yellow, 2 orange, 3 red.
+ */
+export const HEX_LAYER_COLORS = [0x2f7bff, 0xffd200, 0xff8c00, 0xff3b3b] as const;
 
 /** Flat-top hex axial layout helpers */
 export function hexToPixel(q: number, r: number, size = HEX_SIZE): Vec2 {
@@ -107,4 +113,10 @@ export function spawnPositions(count: number, tiles: Array<{ q: number; r: numbe
     positions.push(p);
   }
   return positions;
+}
+
+/** Resolve solid face color for a layer index (wraps if layerCount > palette). */
+export function hexLayerColor(layer: number): number {
+  const i = ((layer % HEX_LAYER_COLORS.length) + HEX_LAYER_COLORS.length) % HEX_LAYER_COLORS.length;
+  return HEX_LAYER_COLORS[i];
 }

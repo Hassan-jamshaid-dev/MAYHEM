@@ -1,17 +1,11 @@
-/** Plastic toy tile colors — purple / gold / cyan mix matching the mockup. */
-export const TILE_PALETTE = [
-  0x9b4dff, // vivid purple
-  0xb24bff, // magenta-purple
-  0xffd200, // gold
-  0xffe86a, // light gold
-  0x00aeff, // cyan
-  0x3dbfff, // sky blue
-] as const;
+import { HEX_LAYER_COLORS, hexLayerColor } from '@mayhem/shared';
 
-export function tilePaletteColor(key: string): number {
-  let h = 0;
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
-  return TILE_PALETTE[Math.abs(h) % TILE_PALETTE.length];
+/** Plastic toy tile colors — one solid hue per layer (top → bottom). */
+export const TILE_PALETTE = [...HEX_LAYER_COLORS] as number[];
+
+/** Face color for a stack layer (0 = top blue … 3 = bottom red). */
+export function tilePaletteColor(layer: number): number {
+  return hexLayerColor(layer);
 }
 
 export function hexToThreeColor(hex: string): number {
@@ -28,10 +22,10 @@ export function warnProgress(elapsedMs: number, fallingAt: number | null, fallDe
 
 /** Map warn progress → visual intensity (desaturate / opacity / pulse amp). */
 export function warnVisual(t: number) {
-  // Ease-in-out: soft read early, then a steep theatrical collapse ramp.
+  // Snappier with short fall delay: readable early, steep near collapse.
   const eased = t * t * (3 - 2 * t);
-  const soft = t < 0.2 ? t * 0.4 : 0.2 * 0.4 + ((t - 0.2) / 0.8) * 0.95;
-  const urgency = Math.min(1, Math.max(0, (t - 0.48) / 0.52));
+  const soft = t < 0.15 ? t * 0.55 : 0.15 * 0.55 + ((t - 0.15) / 0.85) * 0.95;
+  const urgency = Math.min(1, Math.max(0, (t - 0.4) / 0.6));
   const opacity = 1 - soft * 0.38 - urgency * 0.28 - eased * 0.08;
   const desat = soft * 0.5 + urgency * 0.45;
   const pulse = soft * 0.5 + urgency * 1.05;
