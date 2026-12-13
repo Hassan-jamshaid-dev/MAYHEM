@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ChunkyButton from '../components/ui/ChunkyButton';
 import ScreenShell from '../components/ui/ScreenShell';
@@ -6,12 +7,17 @@ import { useMatch } from '../state/MatchContext';
 import { useGuest } from '../state/GuestContext';
 import { matchBridge } from './LobbyPage';
 import { PLAYER_COLORS } from '@mayhem/shared';
+import { Sfx } from '../game/sfx';
 
 export default function ResultsPage() {
   const navigate = useNavigate();
   const { session, patchSession } = useMatch();
   const { profile, refresh } = useGuest();
   const summary = session?.summary;
+
+  useEffect(() => {
+    if (summary) Sfx.results();
+  }, [summary]);
 
   if (!summary) {
     return (

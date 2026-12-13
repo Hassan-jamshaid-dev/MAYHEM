@@ -1,4 +1,5 @@
 import React from 'react';
+import { AudioSettings, Sfx } from '../../game/sfx';
 
 type Variant = 'blue' | 'purple' | 'yellow' | 'green' | 'red' | 'navy' | 'white';
 
@@ -34,11 +35,17 @@ export default function ChunkyButton({
   icon,
   className = '',
   children,
+  onClick,
   ...rest
 }: Props) {
   return (
     <button
       className={`chunky-btn ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      onClick={(e) => {
+        AudioSettings.unlock();
+        Sfx.click();
+        onClick?.(e);
+      }}
       {...rest}
     >
       <span className="chunky-btn-sheen" aria-hidden />

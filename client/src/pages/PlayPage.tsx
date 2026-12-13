@@ -1,24 +1,40 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { GameStateSnapshot, MatchSummary, RoundResult } from '@mayhem/shared';
 import ChunkyButton from '../components/ui/ChunkyButton';
 import ArcadeBackground from '../components/ui/ArcadeBackground';
+import VolumeControls from '../components/ui/VolumeControls';
 import HexFallHud from '../components/game/HexFallHud';
 import BodySwapHud from '../components/game/BodySwapHud';
+import MatchOverlay from '../components/game/MatchOverlay';
 import HexFall3D from '../game/hexfall3d/HexFall3D';
 import PhaserGame from '../game/PhaserGame';
+import { AudioSettings, Sfx } from '../game/sfx';
 import { useKeyboardInput, useKeySet } from '../hooks/useKeyboardInput';
 import { useMatch } from '../state/MatchContext';
 import { matchBridge } from './LobbyPage';
-import { readOfflineInputs } from '../offline/LocalMatchHost';
+
+type Toast = { id: number; text: string; color?: string };
 
 export default function PlayPage() {
   const navigate = useNavigate();
   const { session, patchSession } = useMatch();
   const [state, setState] = useState<GameStateSnapshot | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [goFlash, setGoFlash] = useState(false);
   const [roundBanner, setRoundBanner] = useState('');
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [winnerName, setWinnerName] = useState<string | null>(null);
+  const [winnerColor, setWinnerColor] = useState<string | undefined>();
+  const [ending, setEnding] = useState(false);
   const keys = useKeySet(session?.playMode === 'offline');
+  const toastId = useRef(0);
+  const aliveRef = useRef<Map<string, boolean>>(new Map());
+  const pendingSummary = useRef<MatchSummary | null>(null);
+  const lastCountdown = useRef<number | null>(null);
+  const stateRef = useRef<GameStateSnapshot | null>(null);
+  const winnerNameRef = useRef<string | null>(null);
+  const resultsTimer = useRef<number | null>(null);
 
   const localIds = useMemo(() => {
     if (session?.playMode === 'offline') {
@@ -30,6 +46,26 @@ export default function PlayPage() {
   const isHexFall = (state?.gameId ?? session?.gameId) === 'hex_fall';
   const isBodySwap = (state?.gameId ?? session?.gameId) === 'body_swap';
 
+  const pushToast = (text: string, color?: string) => {
+    const id = ++toastId.current;
+    setToasts((prev) => [...prev.slice(-3), { id, text, color }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2200);
+  };
+
+  useEffect(() => {
+    AudioSettings.unlock();
+  }, []);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    winnerNameRef.current = winnerName;
+  }, [winnerName]);
+
   useEffect(() => {
     const online = matchBridge.online;
     const offline = matchBridge.offline;
@@ -39,22 +75,74 @@ export default function PlayPage() {
       return;
     }
 
-    const onMatchEnd = (summary: MatchSummary) => {
-      patchSession({ summary });
-      navigate('/results');
+    const finishToResults = (summary: MatchSummary) => {
+      if (pendingSummary.current) return; // already celebrating
+      pendingSummary.current = summary;
+      setEnding(true);
+      Sfx.matchEnd();
+      const top = summary.finalStandings[0];
+      if (top) {
+        setWinnerName(top.displayName);
+        const fromState = stateRef.current?.players.find((p) => p.guestId === top.guestId);
+        setWinnerColor(fromState?.color);
+        Sfx.winner();
+      }
+      if (resultsTimer.current != null) window.clearTimeout(resultsTimer.current);
+      resultsTimer.current = window.setTimeout(() => {
+        resultsTimer.current = null;
+        patchSession({ summary });
+        Sfx.results();
+        navigate('/results');
+      }, 2200);
     };
 
     const playHandlers = {
-      onState: (s: GameStateSnapshot) => setState(s),
-      onCountdown: (n: number) => setCountdown(n > 0 ? n : null),
+      onState: (s: GameStateSnapshot) => {
+        for (const p of s.players) {
+          const was = aliveRef.current.get(p.id);
+          if (was === true && !p.alive) {
+            pushToast(`${p.displayName} eliminated!`, p.color);
+            Sfx.eliminate();
+          }
+          aliveRef.current.set(p.id, p.alive);
+        }
+        setState(s);
+      },
+      onCountdown: (n: number) => {
+        if (n > 0) {
+          setCountdown(n);
+          setGoFlash(false);
+          if (lastCountdown.current !== n) {
+            Sfx.countdown(n);
+            lastCountdown.current = n;
+          }
+        } else {
+          setCountdown(null);
+          setGoFlash(true);
+          Sfx.countdown(0);
+          Sfx.matchStart();
+          lastCountdown.current = 0;
+          window.setTimeout(() => setGoFlash(false), 700);
+        }
+      },
       onRoundStart: (gameId: string, roundIndex: number) => {
+        aliveRef.current.clear();
+        setWinnerName(null);
+        setEnding(false);
+        pendingSummary.current = null;
+        if (resultsTimer.current != null) {
+          window.clearTimeout(resultsTimer.current);
+          resultsTimer.current = null;
+        }
         setRoundBanner(`Round ${roundIndex + 1}: ${gameId.replace('_', ' ').toUpperCase()}`);
         setTimeout(() => setRoundBanner(''), 2000);
       },
       onRoundEnd: (result: RoundResult) => {
-        setRoundBanner(`Round over — 1st: ${result.placements[0]?.displayName || '?'}`);
+        const first = result.placements[0];
+        setRoundBanner(`Round over — 1st: ${first?.displayName || '?'}`);
+        if (first) pushToast(`${first.displayName} takes the round!`, '#FFD200');
       },
-      onMatchEnd,
+      onMatchEnd: finishToResults,
     };
 
     if (online) {
@@ -76,16 +164,43 @@ export default function PlayPage() {
     session?.playMode === 'online'
   );
 
+  // Offline: host polls this Set every sim tick (continuous hold movement).
   useEffect(() => {
     if (session?.playMode !== 'offline' || !matchBridge.offline) return;
-    const id = setInterval(() => {
-      const inputs = readOfflineInputs(keys.current);
-      for (const [pid, input] of Object.entries(inputs)) {
-        matchBridge.offline?.setInput(pid, input);
-      }
-    }, 50);
-    return () => clearInterval(id);
+    matchBridge.offline.setHeldKeys(keys.current);
+    return () => {
+      matchBridge.offline?.setHeldKeys(null);
+    };
   }, [session?.playMode, keys]);
+
+  // Body Swap fail feedback — Space/Enter/U/Numpad0 while on cooldown
+  useEffect(() => {
+    if (!isBodySwap || !state) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const actionKeys = new Set(['Space', 'KeyE', 'Enter', 'KeyU', 'Numpad0']);
+      if (!actionKeys.has(e.code)) return;
+      const locals =
+        session?.playMode === 'offline'
+          ? state.players.filter((p) => localIds.includes(p.id))
+          : state.players.filter((p) => localIds.includes(p.id));
+      for (const p of locals) {
+        if (!p.alive) continue;
+        if ((p.cooldown ?? 0) > 0.05) {
+          Sfx.swapFail();
+          pushToast('Swap recharging…', '#FF6B6B');
+          return;
+        }
+        const others = state.players.filter((o) => o.alive && o.id !== p.id);
+        if (others.length === 0) {
+          Sfx.swapFail();
+          pushToast('No swap target!', '#FF6B6B');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isBodySwap, state, localIds, session?.playMode]);
 
   if (!session) {
     return (
@@ -134,17 +249,18 @@ export default function PlayPage() {
           )}
           {isHexFall && state && <HexFallHud state={state} />}
           {isBodySwap && state && <BodySwapHud state={state} localPlayerIds={localIds} />}
-        </div>
-        {countdown !== null && (
-          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-            <span
-              key={countdown}
-              className="animate-btn-pop font-display text-8xl font-bold text-white text-outline"
-            >
-              {countdown}
-            </span>
+          <MatchOverlay
+            countdown={countdown}
+            toasts={toasts}
+            winnerName={winnerName}
+            winnerColor={winnerColor}
+            ending={ending}
+            goFlash={goFlash}
+          />
+          <div className="absolute bottom-2 right-2 z-40 sm:bottom-3 sm:right-3">
+            <VolumeControls compact />
           </div>
-        )}
+        </div>
         {roundBanner && !isHexFall && !isBodySwap && (
           <div className="pointer-events-none absolute left-0 right-0 top-4 z-30 flex justify-center">
             <span className="animate-panel-in rounded-xl border-[3.5px] border-black bg-mayhem-yellow px-4 py-2 font-display text-lg font-bold text-black shadow-chunky">

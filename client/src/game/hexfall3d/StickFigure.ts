@@ -1,146 +1,138 @@
 import * as THREE from 'three';
 
 /** Overall figure scale — must read clearly against HEX_SIZE≈38 tiles. */
-const FIG_SCALE = 1.9;
+const FIG_SCALE = 2.35;
 
-function bodyMat(color: number): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.38,
-    metalness: 0.08,
-    emissive: color,
-    emissiveIntensity: 0.55,
-  });
-}
-
-type DustPuff = {
-  mesh: THREE.Mesh;
-  life: number;
-  max: number;
-  vx: number;
-  vy: number;
-  vz: number;
-};
+export type StickPose = 'idle' | 'run' | 'jump' | 'fall' | 'land' | 'elim';
 
 /**
- * High-visibility party stick figure: large scale, strong emissive,
- * black outline that draws on top, minimal dust.
+ * Chunky readable party figure: flat Basic colors + BackSide outline shells.
+ * Smooth position lerp happens here; scene only feeds targets.
  */
 export class StickFigure {
   readonly group = new THREE.Group();
   readonly color: number;
+  private mat: THREE.MeshBasicMaterial;
+  private outlineMat: THREE.MeshBasicMaterial;
   private limbs: {
     torso: THREE.Mesh;
-    belly: THREE.Mesh;
     head: THREE.Mesh;
     armL: THREE.Mesh;
     armR: THREE.Mesh;
     legL: THREE.Mesh;
     legR: THREE.Mesh;
   };
-  private outline: THREE.Group;
-  private outlineMat: THREE.MeshBasicMaterial;
+  private outlineParts: THREE.Mesh[] = [];
   private bob = 0;
   private squash = 1;
-  private hitFlash = 0;
+  private pose: StickPose = 'idle';
+  private poseT = 0;
   private labelSprite: THREE.Sprite | null = null;
-  private dust: DustPuff[] = [];
-  private dustRoot = new THREE.Group();
-  private dustGeo = new THREE.SphereGeometry(2.4, 5, 4);
-  private dustMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.45,
-    depthWrite: false,
-  });
-  private dustAcc = 0;
   private shadow: THREE.Mesh;
+  private renderPos = new THREE.Vector3();
+  private primed = false;
 
   constructor(colorHex: string | number, displayName: string) {
-    this.color = typeof colorHex === 'string' ? parseInt(colorHex.replace('#', ''), 16) : colorHex;
+    this.color =
+      typeof colorHex === 'string' ? parseInt(colorHex.replace('#', ''), 16) : colorHex;
 
-    // Slightly lower poly capsules / spheres — still readable at FIG_SCALE
-    const torso = mesh(new THREE.CapsuleGeometry(5.2, 9, 4, 8), bodyMat(this.color));
-    torso.position.y = 16;
-    const belly = mesh(new THREE.SphereGeometry(5.6, 10, 8), bodyMat(this.color));
-    belly.position.y = 13;
-    const head = mesh(new THREE.SphereGeometry(6.8, 12, 10), bodyMat(this.color));
-    head.position.y = 30;
-    const armL = mesh(new THREE.CapsuleGeometry(2.4, 8, 3, 6), bodyMat(this.color));
-    armL.position.set(-9, 18, 0);
-    const armR = mesh(new THREE.CapsuleGeometry(2.4, 8, 3, 6), bodyMat(this.color));
-    armR.position.set(9, 18, 0);
-    const legL = mesh(new THREE.CapsuleGeometry(2.6, 9, 3, 6), bodyMat(this.color));
-    legL.position.set(-4, 5.5, 0);
-    const legR = mesh(new THREE.CapsuleGeometry(2.6, 9, 3, 6), bodyMat(this.color));
-    legR.position.set(4, 5.5, 0);
-
-    this.limbs = { torso, belly, head, armL, armR, legL, legR };
-    for (const m of Object.values(this.limbs)) {
-      m.castShadow = false;
-      m.receiveShadow = false;
-      m.renderOrder = 12;
-      m.frustumCulled = true;
-      this.group.add(m);
-    }
-
-    // Thick black outline shells — depthTest off so tiles don't bury the silhouette
+    // Flat saturated fill — always readable, zero lighting cost
+    this.mat = new THREE.MeshBasicMaterial({ color: this.color });
+    // Classic inverted-hull outline (BackSide of slightly larger mesh)
     this.outlineMat = new THREE.MeshBasicMaterial({
       color: 0x0a0614,
-      depthTest: false,
-      depthWrite: false,
-      transparent: true,
-      opacity: 0.92,
+      side: THREE.BackSide,
     });
-    this.outline = new THREE.Group();
-    this.outline.renderOrder = 11;
-    const addShell = (geo: THREE.BufferGeometry, pos: THREE.Vector3, s = 1.28) => {
-      const shell = new THREE.Mesh(geo, this.outlineMat);
-      shell.position.copy(pos);
-      shell.scale.setScalar(s);
-      shell.renderOrder = 11;
-      shell.frustumCulled = true;
-      this.outline.add(shell);
+
+    const torso = part(new THREE.CapsuleGeometry(5.6, 10, 3, 6), this.mat, this.outlineMat, 1.18);
+    torso.mesh.position.y = 16;
+    torso.outline.position.y = 16;
+
+    const head = part(new THREE.SphereGeometry(7.4, 8, 6), this.mat, this.outlineMat, 1.2);
+    head.mesh.position.y = 30;
+    head.outline.position.y = 30;
+
+    const armL = part(new THREE.CapsuleGeometry(2.6, 8, 2, 5), this.mat, this.outlineMat, 1.25);
+    armL.mesh.position.set(-9.8, 18, 0);
+    armL.outline.position.copy(armL.mesh.position);
+
+    const armR = part(new THREE.CapsuleGeometry(2.6, 8, 2, 5), this.mat, this.outlineMat, 1.25);
+    armR.mesh.position.set(9.8, 18, 0);
+    armR.outline.position.copy(armR.mesh.position);
+
+    const legL = part(new THREE.CapsuleGeometry(2.8, 9, 2, 5), this.mat, this.outlineMat, 1.25);
+    legL.mesh.position.set(-4.3, 5.5, 0);
+    legL.outline.position.copy(legL.mesh.position);
+
+    const legR = part(new THREE.CapsuleGeometry(2.8, 9, 2, 5), this.mat, this.outlineMat, 1.25);
+    legR.mesh.position.set(4.3, 5.5, 0);
+    legR.outline.position.copy(legR.mesh.position);
+
+    this.limbs = {
+      torso: torso.mesh,
+      head: head.mesh,
+      armL: armL.mesh,
+      armR: armR.mesh,
+      legL: legL.mesh,
+      legR: legR.mesh,
     };
-    addShell(new THREE.CapsuleGeometry(5.2, 9, 3, 6), new THREE.Vector3(0, 16, 0));
-    addShell(new THREE.SphereGeometry(5.6, 8, 6), new THREE.Vector3(0, 13, 0), 1.3);
-    addShell(new THREE.SphereGeometry(6.8, 8, 6), new THREE.Vector3(0, 30, 0), 1.3);
-    this.group.add(this.outline);
+    this.outlineParts = [
+      torso.outline,
+      head.outline,
+      armL.outline,
+      armR.outline,
+      legL.outline,
+      legR.outline,
+    ];
+
+    for (const m of Object.values(this.limbs)) this.group.add(m);
+    for (const o of this.outlineParts) this.group.add(o);
 
     this.shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(11, 12),
+      new THREE.CircleGeometry(12, 10),
       new THREE.MeshBasicMaterial({
         color: 0x000000,
         transparent: true,
-        opacity: 0.32,
+        opacity: 0.28,
         depthWrite: false,
       })
     );
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = 0.5;
+    this.shadow.position.y = 0.4;
     this.shadow.renderOrder = 1;
     this.group.add(this.shadow);
 
-    this.group.add(this.dustRoot);
     this.group.scale.setScalar(FIG_SCALE);
 
     this.labelSprite = makeNameSprite(displayName, this.color);
-    this.labelSprite.position.y = 42;
+    this.labelSprite.position.y = 46;
     this.labelSprite.renderOrder = 20;
     this.group.add(this.labelSprite);
   }
 
   setLocalHighlight(on: boolean) {
     if (!this.labelSprite) return;
-    this.labelSprite.scale.set(on ? 52 : 42, on ? 17 : 14, 1);
-  }
-
-  setHitFlash(t: number) {
-    this.hitFlash = t;
+    this.labelSprite.scale.set(on ? 54 : 44, on ? 18 : 14.5, 1);
   }
 
   landSquash() {
-    this.squash = 1.38;
+    this.squash = 1.42;
+    this.setPose('land');
+  }
+
+  setPose(pose: StickPose) {
+    if (this.pose === pose && pose !== 'land' && pose !== 'jump') return;
+    this.pose = pose;
+    this.poseT = 0;
+    if (pose === 'jump') this.squash = 0.78;
+    if (pose === 'land') this.squash = Math.max(this.squash, 1.38);
+    if (pose === 'elim') this.squash = 1.55;
+  }
+
+  snapTo(target: THREE.Vector3) {
+    this.renderPos.copy(target);
+    this.group.position.copy(target);
+    this.primed = true;
   }
 
   update(
@@ -151,121 +143,116 @@ export class StickFigure {
     speed: number,
     alive: boolean
   ) {
-    if (!alive) {
-      this.group.visible = false;
+    this.poseT += dt;
+
+    if (!alive || this.pose === 'elim') {
+      // Brief tumble then hide
+      this.group.visible = this.poseT < 0.55;
+      if (this.group.visible) {
+        this.group.rotation.z = this.poseT * 4.5;
+        this.group.position.y = this.renderPos.y - this.poseT * this.poseT * 120;
+        this.group.scale.set(
+          FIG_SCALE * (1 + this.poseT),
+          FIG_SCALE * Math.max(0.2, 1 - this.poseT * 1.4),
+          FIG_SCALE * (1 + this.poseT * 0.3)
+        );
+      }
       return;
     }
     this.group.visible = true;
+    this.group.rotation.z *= Math.max(0, 1 - dt * 8);
 
-    const k = 1 - Math.pow(0.001, dt);
-    this.group.position.x += (target.x - this.group.position.x) * Math.min(1, k * 14);
-    this.group.position.y += (target.y - this.group.position.y) * Math.min(1, k * 10);
-    this.group.position.z += (target.z - this.group.position.z) * Math.min(1, k * 14);
+    if (!this.primed) {
+      this.snapTo(target);
+    } else {
+      const k = 1 - Math.exp(-14 * dt);
+      this.renderPos.x += (target.x - this.renderPos.x) * k;
+      this.renderPos.y += (target.y - this.renderPos.y) * Math.min(1, k * 0.85);
+      this.renderPos.z += (target.z - this.renderPos.z) * k;
+      this.group.position.copy(this.renderPos);
+    }
 
-    this.bob += dt * (8.5 + Math.min(12, speed * 0.09));
-    this.squash += (1 - this.squash) * Math.min(1, dt * 8);
-    if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+    // Auto pose from motion when not in a short one-shot
+    if (this.pose === 'land' && this.poseT > 0.22) this.pose = speed > 25 ? 'run' : 'idle';
+    if (this.pose === 'jump' && this.poseT > 0.28) this.pose = 'fall';
+    if (this.pose !== 'jump' && this.pose !== 'fall' && this.pose !== 'land') {
+      this.pose = speed > 22 ? 'run' : 'idle';
+    }
 
-    const run = Math.min(1, speed / 80);
-    const bounce = Math.sin(this.bob) * (1.4 + run * 2.6);
-    const swing = Math.sin(this.bob) * (0.4 + run * 0.65);
+    const runMul = this.pose === 'run' ? 1 : this.pose === 'jump' || this.pose === 'fall' ? 0.35 : 0.2;
+    this.bob += dt * (8.5 + Math.min(12, speed * 0.09)) * (0.4 + runMul);
+    this.squash += (1 - this.squash) * Math.min(1, dt * 9);
+
+    const run = Math.min(1, speed / 80) * runMul;
+    let bounce = Math.sin(this.bob) * (1.5 + run * 2.8);
+    let swing = Math.sin(this.bob) * (0.42 + run * 0.7);
+    let armZ = 0.16 + run * 0.1;
+    let stretchY = this.squash;
+
+    if (this.pose === 'jump') {
+      bounce = 4;
+      swing = -0.55;
+      armZ = 0.55;
+      stretchY = 0.82;
+    } else if (this.pose === 'fall') {
+      bounce = -2 + Math.sin(this.poseT * 18) * 1.2;
+      swing = 0.85;
+      armZ = 0.75;
+      stretchY = 1.12;
+    } else if (this.pose === 'land') {
+      bounce = -3;
+      swing = 0.15;
+      stretchY = 1.35;
+    }
 
     this.limbs.torso.position.y = 16 + bounce * 0.35;
-    this.limbs.belly.position.y = 13 + bounce * 0.3;
     this.limbs.head.position.y = 30 + bounce * 0.5;
     this.limbs.armL.rotation.x = swing;
     this.limbs.armR.rotation.x = -swing;
     this.limbs.legL.rotation.x = -swing * 1.15;
     this.limbs.legR.rotation.x = swing * 1.15;
-    this.limbs.armL.rotation.z = 0.15 + run * 0.1;
-    this.limbs.armR.rotation.z = -0.15 - run * 0.1;
+    this.limbs.armL.rotation.z = armZ;
+    this.limbs.armR.rotation.z = -armZ;
 
-    // Preserve FIG_SCALE while applying squash
-    this.group.scale.set(FIG_SCALE, FIG_SCALE * this.squash, FIG_SCALE / Math.sqrt(this.squash));
+    // Sync outline hulls to limb transforms (scale already baked into outline)
+    const pairs: Array<[THREE.Mesh, THREE.Mesh]> = [
+      [this.limbs.torso, this.outlineParts[0]],
+      [this.limbs.head, this.outlineParts[1]],
+      [this.limbs.armL, this.outlineParts[2]],
+      [this.limbs.armR, this.outlineParts[3]],
+      [this.limbs.legL, this.outlineParts[4]],
+      [this.limbs.legR, this.outlineParts[5]],
+    ];
+    for (const [limb, outline] of pairs) {
+      outline.position.copy(limb.position);
+      outline.rotation.copy(limb.rotation);
+    }
+
+    this.group.scale.set(FIG_SCALE, FIG_SCALE * stretchY, FIG_SCALE / Math.sqrt(Math.max(0.5, stretchY)));
     this.shadow.scale.set(1.1 - run * 0.15, 1, 1.1 - run * 0.15);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.26 + run * 0.1;
+    this.shadow.visible = this.pose !== 'fall' && this.pose !== 'jump';
 
     if (facingX !== 0 || facingZ !== 0) {
       const ang = Math.atan2(facingX, facingZ);
-      this.group.rotation.y += (ang - this.group.rotation.y) * Math.min(1, dt * 10);
-    }
-
-    const flash = this.hitFlash > 0 ? 0.55 : 0;
-    for (const m of Object.values(this.limbs)) {
-      const mat = m.material as THREE.MeshStandardMaterial;
-      if (flash > 0) {
-        mat.emissiveIntensity = 0.55 + flash;
-        mat.emissive.setHex(0xffffff);
-      } else {
-        mat.emissiveIntensity = 0.55;
-        mat.emissive.setHex(this.color);
-      }
-    }
-
-    // Sparse motion dust (perf)
-    this.dustAcc += dt;
-    if (run > 0.35 && this.dustAcc > 0.12 && this.dust.length < 4) {
-      this.dustAcc = 0;
-      this.spawnDust(run);
-    }
-    this.updateDust(dt);
-  }
-
-  private spawnDust(run: number) {
-    const mat = this.dustMat.clone();
-    mat.opacity = 0.4 + run * 0.2;
-    const meshP = new THREE.Mesh(this.dustGeo, mat);
-    meshP.position.set((Math.random() - 0.5) * 6, 1.5, (Math.random() - 0.5) * 6);
-    meshP.scale.setScalar(0.7 + Math.random() * 0.8);
-    this.dustRoot.add(meshP);
-    this.dust.push({
-      mesh: meshP,
-      life: 0.28 + Math.random() * 0.15,
-      max: 0.45,
-      vx: (Math.random() - 0.5) * 12,
-      vy: 8 + Math.random() * 14,
-      vz: (Math.random() - 0.5) * 12,
-    });
-  }
-
-  private updateDust(dt: number) {
-    for (let i = this.dust.length - 1; i >= 0; i--) {
-      const d = this.dust[i];
-      d.life -= dt;
-      d.mesh.position.x += d.vx * dt;
-      d.mesh.position.y += d.vy * dt;
-      d.mesh.position.z += d.vz * dt;
-      d.vy -= 18 * dt;
-      const t = Math.max(0, d.life / d.max);
-      d.mesh.scale.setScalar(0.6 + (1 - t) * 1.4);
-      (d.mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.45;
-      if (d.life <= 0) {
-        d.mesh.removeFromParent();
-        (d.mesh.material as THREE.Material).dispose();
-        this.dust.splice(i, 1);
-      }
+      let d = ang - this.group.rotation.y;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.group.rotation.y += d * Math.min(1, dt * 11);
     }
   }
 
   dispose() {
     this.group.removeFromParent();
+    // mesh + outline share geometry — dispose once per unique buffer
+    const seen = new Set<THREE.BufferGeometry>();
     for (const m of Object.values(this.limbs)) {
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
-    }
-    this.outline.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
+      if (!seen.has(m.geometry)) {
+        seen.add(m.geometry);
+        m.geometry.dispose();
       }
-    });
-    this.outlineMat.dispose();
-    for (const d of this.dust) {
-      d.mesh.removeFromParent();
-      (d.mesh.material as THREE.Material).dispose();
     }
-    this.dust = [];
-    this.dustGeo.dispose();
-    this.dustMat.dispose();
+    this.mat.dispose();
+    this.outlineMat.dispose();
     this.shadow.geometry.dispose();
     (this.shadow.material as THREE.Material).dispose();
     if (this.labelSprite) {
@@ -275,8 +262,22 @@ export class StickFigure {
   }
 }
 
-function mesh(geo: THREE.BufferGeometry, mat: THREE.Material) {
-  return new THREE.Mesh(geo, mat);
+function part(
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  outlineMat: THREE.Material,
+  outlineScale: number
+) {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.renderOrder = 13;
+  // Shared geo is fine — BackSide hull reads the same buffers
+  const outline = new THREE.Mesh(geo, outlineMat);
+  outline.scale.setScalar(outlineScale);
+  outline.castShadow = false;
+  outline.renderOrder = 12;
+  return { mesh, outline };
 }
 
 function makeNameSprite(name: string, color: number): THREE.Sprite {
@@ -288,7 +289,7 @@ function makeNameSprite(name: string, color: number): THREE.Sprite {
   const r = (color >> 16) & 0xff;
   const g = (color >> 8) & 0xff;
   const b = color & 0xff;
-  ctx.fillStyle = `rgba(${Math.min(255, r + 20)},${Math.min(255, g + 20)},${Math.min(255, b + 20)},0.88)`;
+  ctx.fillStyle = `rgba(${Math.min(255, r + 20)},${Math.min(255, g + 20)},${Math.min(255, b + 20)},0.92)`;
   roundRect(ctx, 20, 10, 216, 44, 18);
   ctx.fill();
   ctx.strokeStyle = '#0a0614';
@@ -312,7 +313,7 @@ function makeNameSprite(name: string, color: number): THREE.Sprite {
     depthWrite: false,
   });
   const spr = new THREE.Sprite(mat);
-  spr.scale.set(42, 14, 1);
+  spr.scale.set(44, 14.5, 1);
   spr.center.set(0.5, 0);
   spr.renderOrder = 20;
   return spr;

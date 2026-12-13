@@ -8,7 +8,6 @@ import {
 } from '@mayhem/shared';
 import { Sfx } from '../sfx';
 import {
-  getHexEdgeGeometry,
   getHexGeometry,
   LAYER_GAP,
   simToWorld,
@@ -21,19 +20,21 @@ import { buildSkyKingdom } from './SkyKingdom';
 
 /** Online follow camera (third-person chase). */
 const FOLLOW_FOV = 48;
-const FOLLOW_HEIGHT = 130;
-const FOLLOW_DIST = 175;
+const FOLLOW_HEIGHT = 125;
+const FOLLOW_DIST = 168;
 
-/**
- * Offline overview — steeper, closer so all layers read and players aren't
- * buried behind hex faces. Scaled from arena extent.
- */
+/** Offline overview — frame all 4 layers tightly (arena fills the view). */
 const OVERVIEW_FOV = 42;
-const OVERVIEW_HEIGHT_SCALE = 1.05;
-const OVERVIEW_DIST_SCALE = 1.05;
-const OVERVIEW_LOOK_Y_FACTOR = 0.42;
-/** Lift feet slightly above tile top so figures aren't sunk in bevels. */
-const PLAYER_Y_LIFT = TILE_THICKNESS * 0.5 + 3;
+const OVERVIEW_HEIGHT_SCALE = 0.52;
+const OVERVIEW_DIST_SCALE = 0.58;
+const OVERVIEW_LOOK_Y_FACTOR = 0.35;
+const PLAYER_Y_LIFT = TILE_THICKNESS * 0.5 + 3.5;
+
+/** ~169 hexes/layer × 4 layers + headroom */
+const MAX_TILES = 800;
+const MAX_FALLING = 18;
+const MAX_PARTICLES = 28;
+const PIXEL_RATIO_CAP = 1.25;
 
 type TileSnap = {
   key: string;
@@ -44,12 +45,9 @@ type TileSnap = {
   fallingAt: number | null;
 };
 
-type TileVisual = {
+type TileSlot = {
   key: string;
-  mesh: THREE.Mesh;
-  mat: THREE.MeshStandardMaterial;
-  rim: THREE.LineSegments;
-  rimMat: THREE.LineBasicMaterial;
+  index: number;
   baseColor: THREE.Color;
   layer: number;
   x: number;
@@ -58,32 +56,46 @@ type TileVisual = {
   fallingAt: number | null;
   warnSeen: boolean;
   occupied: boolean;
+  /** Last written matrix dirty flag — idle tiles skip per-frame writes */
+  dirty: boolean;
 };
 
-type FallingDebris = {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshStandardMaterial;
+type FallSlot = {
+  active: boolean;
+  color: THREE.Color;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
-  spin: THREE.Vector3;
+  rx: number;
+  ry: number;
+  rz: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
   life: number;
   maxLife: number;
 };
 
-type BurstParticle = {
-  mesh: THREE.Mesh;
+type Particle = {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
   life: number;
+  scale: number;
+  color: THREE.Color;
 };
 
 type PlayerInterp = {
   id: string;
   figure: StickFigure;
   target: THREE.Vector3;
-  prev: THREE.Vector3;
   layer: number;
   renderLayer: number;
   alive: boolean;
@@ -95,13 +107,24 @@ export class HexFallScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
-  private tiles = new Map<string, TileVisual>();
+
+  private tiles = new Map<string, TileSlot>();
+  private freeTileSlots: number[] = [];
+  private tileCount = 0;
+  private tileMesh: THREE.InstancedMesh;
+  private tileMat: THREE.MeshLambertMaterial;
+
+  private fallSlots: FallSlot[] = [];
+  private fallMesh: THREE.InstancedMesh;
+  private fallMat: THREE.MeshBasicMaterial;
+
+  private particles: Particle[] = [];
+  private particleMesh: THREE.InstancedMesh;
+  private particleMat: THREE.MeshBasicMaterial;
+
   private players = new Map<string, PlayerInterp>();
   private playerRoot = new THREE.Group();
-  private falling: FallingDebris[] = [];
-  private particles: BurstParticle[] = [];
   private sky: ReturnType<typeof buildSkyKingdom>;
-  private tileRoot = new THREE.Group();
   private railRoot = new THREE.Group();
   private clock = new THREE.Clock();
   private timeAcc = 0;
@@ -110,62 +133,139 @@ export class HexFallScene {
   private knownSolid = new Set<string>();
   private lastPlayerLayer = new Map<string, number>();
   private lastAlive = new Map<string, boolean>();
-  private shake = 0;
   private elapsedMs = 0;
   fallDelayMs = HEX_FALL_DELAY_MS;
   private layerCount = HEX_LAYER_COUNT;
   private camTarget = new THREE.Vector3(0, 20, 0);
   private camPos = new THREE.Vector3(0, 140, 180);
-  /** Offline / local multiplayer: high overview; online keeps follow chase. */
   private overviewCamera = false;
-  private tmpColor = new THREE.Color();
-  private tmpHsl = { h: 0, s: 0, l: 0 };
-  private tmpWarm = new THREE.Color(0xff8c00);
-  private tmpCyan = new THREE.Color(0x3dbfff);
-  private tmpBlended = new THREE.Vector3();
   private disposed = false;
   private width = 960;
   private height = 600;
-  private particleGeo = new THREE.SphereGeometry(2.0, 5, 4);
-  private particleMatPool: THREE.MeshBasicMaterial[] = [];
-  /** Shared rail materials — one draw-style per color, many meshes. */
-  private railMats: THREE.MeshStandardMaterial[] = [];
+
+  private dummy = new THREE.Object3D();
+  private tmpColor = new THREE.Color();
+  private tmpWarm = new THREE.Color(0xff8c00);
+  private tmpCyan = new THREE.Color(0x4de0ff);
+  private tmpWhite = new THREE.Color(0xfff6d0);
+  private hideMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private warnFrame = 0;
+  private railMats: THREE.Material[] = [];
+  private railGeos: THREE.BufferGeometry[] = [];
 
   constructor(canvas: HTMLCanvasElement, width: number, height: number) {
     this.width = width;
     this.height = height;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: width * height < 700_000,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(this.pickPixelRatio(width, height));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
-    // Shadows off — huge win; stick figures use emissive + outlines instead
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = false;
+    this.renderer.info.autoReset = true;
 
-    this.camera = new THREE.PerspectiveCamera(FOLLOW_FOV, width / height, 2, 900);
+    this.camera = new THREE.PerspectiveCamera(FOLLOW_FOV, width / height, 2, 1100);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
 
     this.sky = buildSkyKingdom(this.scene);
-    this.tileRoot.frustumCulled = false;
+
+    // —— Instanced plastic hex tiles (1 draw call) ——
+    this.tileMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
+    this.tileMesh = new THREE.InstancedMesh(getHexGeometry(), this.tileMat, MAX_TILES);
+    this.tileMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.tileMesh.frustumCulled = false;
+    this.tileMesh.castShadow = false;
+    this.tileMesh.receiveShadow = false;
+    this.tileMesh.count = 0;
+    for (let i = 0; i < MAX_TILES; i++) {
+      this.tileMesh.setMatrixAt(i, this.hideMatrix);
+      this.tileMesh.setColorAt(i, this.tmpColor.setHex(0x9b4dff));
+    }
+    if (this.tileMesh.instanceColor) this.tileMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.tileMesh);
+
+    // —— Falling debris pool (1 draw call) ——
+    this.fallMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.fallMesh = new THREE.InstancedMesh(getHexGeometry(), this.fallMat, MAX_FALLING);
+    this.fallMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.fallMesh.frustumCulled = false;
+    this.fallMesh.count = MAX_FALLING;
+    for (let i = 0; i < MAX_FALLING; i++) {
+      this.fallMesh.setMatrixAt(i, this.hideMatrix);
+      this.fallMesh.setColorAt(i, this.tmpColor.setHex(0xffffff));
+      this.fallSlots.push({
+        active: false,
+        color: new THREE.Color(),
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        spinX: 0,
+        spinY: 0,
+        spinZ: 0,
+        life: 0,
+        maxLife: 0.85,
+      });
+    }
+    if (this.fallMesh.instanceColor) this.fallMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.fallMesh);
+
+    // —— Tiny particle pool (1 draw call) ——
+    this.particleMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+    });
+    const pGeo = new THREE.SphereGeometry(2.2, 4, 3);
+    this.particleMesh = new THREE.InstancedMesh(pGeo, this.particleMat, MAX_PARTICLES);
+    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.particleMesh.frustumCulled = false;
+    this.particleMesh.count = MAX_PARTICLES;
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.particleMesh.setMatrixAt(i, this.hideMatrix);
+      this.particleMesh.setColorAt(i, this.tmpColor.setHex(0xffffff));
+      this.particles.push({
+        active: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        scale: 1,
+        color: new THREE.Color(),
+      });
+    }
+    if (this.particleMesh.instanceColor) {
+      this.particleMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    }
+    this.scene.add(this.particleMesh);
+
     this.playerRoot.name = 'players';
     this.playerRoot.renderOrder = 10;
-    this.scene.add(this.tileRoot);
-    this.scene.add(this.railRoot);
     this.scene.add(this.playerRoot);
+    this.scene.add(this.railRoot);
     this.buildRails();
-  }
-
-  private pickPixelRatio(width: number, height: number): number {
-    const area = width * height;
-    const cap = area > 1_200_000 ? 1.15 : area > 700_000 ? 1.35 : 1.5;
-    return Math.min(window.devicePixelRatio || 1, cap);
   }
 
   resize(width: number, height: number) {
@@ -173,7 +273,7 @@ export class HexFallScene {
     this.height = height;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(this.pickPixelRatio(width, height));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP));
     this.renderer.setSize(width, height, false);
   }
 
@@ -181,7 +281,6 @@ export class HexFallScene {
     this.localIds = new Set(ids);
   }
 
-  /** Offline local multiplayer uses a high overview; online keeps chase follow. */
   setOverviewCamera(enabled: boolean) {
     if (this.overviewCamera === enabled) return;
     this.overviewCamera = enabled;
@@ -204,49 +303,86 @@ export class HexFallScene {
 
     const tiles = ents.tiles ?? [];
     const liveKeys = new Set<string>();
+    let matrixDirty = false;
+    let colorDirty = false;
 
     for (const t of tiles) {
       liveKeys.add(t.key);
-      let vis = this.tiles.get(t.key);
-      if (!vis) {
-        vis = this.createTile(t);
-        this.tiles.set(t.key, vis);
+      let slot = this.tiles.get(t.key);
+      if (!slot) {
+        slot = this.allocTile(t);
+        this.tiles.set(t.key, slot);
+        matrixDirty = true;
+        colorDirty = true;
       }
-      vis.solid = t.solid;
-      vis.fallingAt = t.fallingAt;
-      vis.mesh.visible = t.solid;
+
+      const wasSolid = slot.solid;
+      slot.solid = t.solid;
+      slot.fallingAt = t.fallingAt;
+      slot.x = t.x;
+      slot.z = t.y;
+      slot.layer = t.layer;
 
       if (t.solid) this.knownSolid.add(t.key);
 
-      if (t.fallingAt && !vis.warnSeen) {
-        vis.warnSeen = true;
+      if (t.fallingAt && !slot.warnSeen) {
+        slot.warnSeen = true;
         if (!this.lastFalling.has(t.key)) {
           this.lastFalling.add(t.key);
-          this.burst(t.x, t.y, t.layer, 0xffd200, 4);
-          Sfx.pop();
+          this.burst(t.x, t.y, t.layer, 0xffd200, 3);
+          Sfx.tileActivate();
         }
+        slot.dirty = true;
       }
 
       if (!t.solid && (this.lastFalling.has(t.key) || this.knownSolid.has(t.key))) {
-        this.spawnFalling(vis);
-        this.burst(t.x, t.y, t.layer, 0xb24bff, 6);
-        this.burst(t.x, t.y, t.layer, 0xff8c00, 4);
+        this.spawnFalling(slot);
+        this.burst(t.x, t.y, t.layer, slot.baseColor.getHex(), 5);
+        this.burst(t.x, t.y, t.layer, 0xff8c00, 3);
         this.lastFalling.delete(t.key);
         this.knownSolid.delete(t.key);
-        this.shake = Math.max(this.shake, 0.18);
-        Sfx.vanish();
-        vis.mesh.visible = false;
+        Sfx.tileFall();
+        this.writeTileHidden(slot);
+        matrixDirty = true;
+        slot.dirty = false;
+      } else if (t.solid && !wasSolid) {
+        this.writeTileRest(slot);
+        matrixDirty = true;
+        colorDirty = true;
+        slot.dirty = false;
       }
     }
 
-    for (const vis of this.tiles.values()) vis.occupied = false;
+    for (const slot of this.tiles.values()) slot.occupied = false;
 
-    for (const [key, vis] of this.tiles) {
+    for (const [key, slot] of this.tiles) {
       if (!liveKeys.has(key)) {
-        vis.mat.dispose();
-        vis.rimMat.dispose();
-        vis.mesh.removeFromParent();
+        this.writeTileHidden(slot);
+        this.freeTileSlots.push(slot.index);
         this.tiles.delete(key);
+        matrixDirty = true;
+      }
+    }
+
+    // Occupancy — nearest solid tile on same layer
+    for (const p of state.players) {
+      if (!p.alive) continue;
+      const layer = p.layer ?? 0;
+      let best: TileSlot | null = null;
+      let bestD = 28;
+      for (const slot of this.tiles.values()) {
+        if (!slot.solid || slot.layer !== layer) continue;
+        const d = Math.hypot(slot.x - p.x, slot.z - p.y);
+        if (d < bestD) {
+          bestD = d;
+          best = slot;
+        }
+      }
+      if (best) {
+        if (!best.occupied) {
+          best.occupied = true;
+          best.dirty = true;
+        }
       }
     }
 
@@ -258,27 +394,14 @@ export class HexFallScene {
       const world = simToWorld(p.x, p.y, layer);
       world.y += PLAYER_Y_LIFT;
 
-      let best: TileVisual | null = null;
-      let bestD = 28;
-      for (const vis of this.tiles.values()) {
-        if (!vis.solid || vis.layer !== layer) continue;
-        const d = Math.hypot(vis.x - p.x, vis.z - p.y);
-        if (d < bestD) {
-          bestD = d;
-          best = vis;
-        }
-      }
-      if (best && p.alive) best.occupied = true;
-
       if (!ip) {
         const fig = new StickFigure(p.color, p.displayName);
-        fig.group.position.copy(world);
+        fig.snapTo(world);
         this.playerRoot.add(fig.group);
         ip = {
           id: p.id,
           figure: fig,
           target: world.clone(),
-          prev: world.clone(),
           layer,
           renderLayer: layer,
           alive: p.alive,
@@ -290,7 +413,6 @@ export class HexFallScene {
         this.lastAlive.set(p.id, p.alive);
       }
 
-      ip.prev.copy(ip.target);
       ip.target.copy(world);
       ip.vx = p.vx;
       ip.vy = p.vy;
@@ -299,8 +421,11 @@ export class HexFallScene {
 
       const prevLayer = this.lastPlayerLayer.get(p.id) ?? layer;
       if (layer > prevLayer) {
+        ip.figure.setPose('fall');
+        this.burst(p.x, p.y, prevLayer, 0xffffff, 3);
+        Sfx.layerFall();
+        // land squash after brief fall pose
         ip.figure.landSquash();
-        this.shake = Math.max(this.shake, 0.14);
         this.burst(p.x, p.y, layer, 0xffe86a, 5);
         Sfx.land();
       }
@@ -308,9 +433,9 @@ export class HexFallScene {
       this.lastPlayerLayer.set(p.id, layer);
 
       if (this.lastAlive.get(p.id) && !p.alive) {
+        ip.figure.setPose('elim');
         this.burst(p.x, p.y, layer, 0xff3b3b, 8);
-        this.shake = Math.max(this.shake, 0.22);
-        Sfx.vanish();
+        // Elim SFX / toast owned by PlayPage MatchOverlay
       }
       this.lastAlive.set(p.id, p.alive);
     }
@@ -321,6 +446,12 @@ export class HexFallScene {
         this.players.delete(id);
       }
     }
+
+    if (matrixDirty) this.tileMesh.instanceMatrix.needsUpdate = true;
+    if (colorDirty && this.tileMesh.instanceColor) {
+      this.tileMesh.instanceColor.needsUpdate = true;
+    }
+    this.tileMesh.count = Math.max(this.tileCount, 1);
   }
 
   tick = () => {
@@ -328,9 +459,10 @@ export class HexFallScene {
     const dt = Math.min(0.05, this.clock.getDelta());
     this.timeAcc += dt;
     this.elapsedMs += dt * 1000;
+    this.warnFrame++;
 
     this.sky.update(this.timeAcc, dt);
-    this.updateTiles(dt);
+    this.updateTilesVisual(dt);
     this.updateFalling(dt);
     this.updateParticles(dt);
     this.updatePlayers(dt);
@@ -341,78 +473,43 @@ export class HexFallScene {
 
   dispose() {
     this.disposed = true;
-    for (const vis of this.tiles.values()) {
-      vis.mat.dispose();
-      vis.rimMat.dispose();
-      vis.mesh.removeFromParent();
-    }
     this.tiles.clear();
     for (const ip of this.players.values()) ip.figure.dispose();
     this.players.clear();
-    for (const f of this.falling) {
-      f.mat.dispose();
-      f.mesh.removeFromParent();
-    }
-    this.falling = [];
-    for (const p of this.particles) {
-      p.mesh.removeFromParent();
-      const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      this.particleMatPool.push(mat);
-    }
-    this.particles = [];
-    this.particleGeo.dispose();
-    for (const m of this.particleMatPool) m.dispose();
-    this.particleMatPool = [];
+
+    this.tileMat.dispose();
+    this.fallMat.dispose();
+    this.particleMat.dispose();
+    this.particleMesh.geometry.dispose();
+    this.scene.remove(this.tileMesh, this.fallMesh, this.particleMesh);
+    // Shared hex geo disposed via disposeSharedGeometry — don't dispose twice on fallMesh
+
     for (const m of this.railMats) m.dispose();
-    this.railMats = [];
-    this.railRoot.traverse((o) => {
-      if (o instanceof THREE.InstancedMesh || o instanceof THREE.Mesh) {
-        o.geometry.dispose();
-      }
-    });
+    for (const g of this.railGeos) g.dispose();
     this.railRoot.clear();
     this.sky.dispose();
     disposeSharedGeometry();
     this.renderer.dispose();
   }
 
-  private createTile(t: TileSnap): TileVisual {
-    const baseHex = tilePaletteColor(t.key);
-    // Standard (no clearcoat) — major GPU win vs MeshPhysicalMaterial
-    const mat = new THREE.MeshStandardMaterial({
-      color: baseHex,
-      roughness: 0.35,
-      metalness: 0.1,
-      emissive: baseHex,
-      emissiveIntensity: 0.18,
-      transparent: true,
-      opacity: 1,
-    });
-    const mesh = new THREE.Mesh(getHexGeometry(), mat);
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.frustumCulled = true;
-    mesh.matrixAutoUpdate = true;
+  // ─── Tiles ───────────────────────────────────────────────────────────
 
-    const rimMat = new THREE.LineBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.45,
-    });
-    const rim = new THREE.LineSegments(getHexEdgeGeometry(), rimMat);
-    rim.frustumCulled = true;
-    mesh.add(rim);
-
-    const pos = simToWorld(t.x, t.y, t.layer);
-    mesh.position.copy(pos);
-    this.tileRoot.add(mesh);
-    return {
+  private allocTile(t: TileSnap): TileSlot {
+    let index: number;
+    if (this.freeTileSlots.length) {
+      index = this.freeTileSlots.pop()!;
+    } else {
+      index = this.tileCount++;
+      if (index >= MAX_TILES) {
+        console.warn('[HexFall] tile instance cap hit');
+        index = MAX_TILES - 1;
+      }
+    }
+    const base = new THREE.Color(tilePaletteColor(t.key));
+    const slot: TileSlot = {
       key: t.key,
-      mesh,
-      mat,
-      rim,
-      rimMat,
-      baseColor: new THREE.Color(baseHex),
+      index,
+      baseColor: base,
       layer: t.layer,
       x: t.x,
       z: t.y,
@@ -420,208 +517,302 @@ export class HexFallScene {
       fallingAt: t.fallingAt,
       warnSeen: !!t.fallingAt,
       occupied: false,
+      dirty: true,
     };
+    if (t.solid) this.writeTileRest(slot);
+    else this.writeTileHidden(slot);
+    this.tileMesh.count = Math.max(this.tileCount, index + 1);
+    return slot;
   }
 
-  private updateTiles(dt: number) {
-    const t = this.timeAcc;
-    for (const vis of this.tiles.values()) {
-      if (!vis.solid || !vis.mesh.visible) continue;
-      const progress = warnProgress(this.elapsedMs, vis.fallingAt, this.fallDelayMs);
+  private writeTileRest(slot: TileSlot) {
+    const y = -slot.layer * LAYER_GAP;
+    this.dummy.position.set(slot.x, y, slot.z);
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.scale.set(1, 1, 1);
+    this.dummy.updateMatrix();
+    this.tileMesh.setMatrixAt(slot.index, this.dummy.matrix);
+    this.tileMesh.setColorAt(slot.index, slot.baseColor);
+  }
 
-      // Hot path: skip heavy HSL when idle & unoccupied
-      if (progress <= 0 && !vis.occupied) {
-        if (vis.mat.opacity !== 1) vis.mat.opacity = 1;
-        if (vis.mat.emissiveIntensity !== 0.18) {
-          vis.mat.color.copy(vis.baseColor);
-          vis.mat.emissive.copy(vis.baseColor);
-          vis.mat.emissiveIntensity = 0.18;
-          vis.rimMat.color.setHex(0xe8f4ff);
-          vis.rimMat.opacity = 0.4;
-        }
-        const baseY = -vis.layer * LAYER_GAP;
-        if (vis.mesh.position.y !== baseY) vis.mesh.position.y = baseY;
-        if (vis.mesh.rotation.x !== 0) {
-          vis.mesh.rotation.x = 0;
-          vis.mesh.rotation.z = 0;
-          vis.mesh.scale.set(1, 1, 1);
+  private writeTileHidden(slot: TileSlot) {
+    this.tileMesh.setMatrixAt(slot.index, this.hideMatrix);
+  }
+
+  /**
+   * Hot path: only touch warning / occupied tiles.
+   * Idle solid tiles keep their resting matrix + base color (zero per-frame cost).
+   * Warn updates throttled to ~30fps unless urgency is high.
+   */
+  private updateTilesVisual(_dt: number) {
+    const t = this.timeAcc;
+    let matrixDirty = false;
+    let colorDirty = false;
+    const throttleOk = this.warnFrame % 2 === 0;
+
+    for (const slot of this.tiles.values()) {
+      if (!slot.solid) continue;
+      const progress = warnProgress(this.elapsedMs, slot.fallingAt, this.fallDelayMs);
+
+      if (progress <= 0 && !slot.occupied) {
+        if (slot.dirty) {
+          this.writeTileRest(slot);
+          matrixDirty = true;
+          colorDirty = true;
+          slot.dirty = false;
         }
         continue;
       }
 
+      // Occupied-only highlight: cheap color tint, no matrix wobble
+      if (progress <= 0 && slot.occupied) {
+        this.tmpColor.copy(slot.baseColor).lerp(this.tmpCyan, 0.38);
+        this.tileMesh.setColorAt(slot.index, this.tmpColor);
+        colorDirty = true;
+        slot.dirty = true; // reset when vacated
+        continue;
+      }
+
+      // Warning tiles — crack / flash / shake ramp; throttle mild warn
       const w = warnVisual(progress);
+      if (!throttleOk && w.urgency < 0.35) continue;
 
-      this.tmpColor.copy(vis.baseColor);
-      this.tmpColor.getHSL(this.tmpHsl);
-      this.tmpHsl.s *= 1 - w.desat * 0.82;
-      this.tmpHsl.l = THREE.MathUtils.lerp(this.tmpHsl.l, 0.58, w.desat * 0.4);
-      this.tmpColor.setHSL(this.tmpHsl.h, this.tmpHsl.s, this.tmpHsl.l);
-      if (progress > 0) {
-        this.tmpColor.lerp(this.tmpWarm, w.urgency * 0.72 + w.soft * 0.22);
+      // Crack SFX once when urgency crosses mid threshold
+      if (w.urgency > 0.45 && w.urgency < 0.55 && throttleOk && (slot.index + this.warnFrame) % 11 === 0) {
+        Sfx.tileCrack();
       }
-      if (vis.occupied && progress <= 0) {
-        this.tmpColor.lerp(this.tmpCyan, 0.35);
+
+      this.tmpColor.copy(slot.baseColor);
+      this.tmpColor.lerp(this.tmpWarm, w.soft * 0.35 + w.urgency * 0.72);
+      if (w.urgency > 0.55) {
+        const pulse = 0.5 + Math.sin(t * (16 + w.urgency * 12)) * 0.5;
+        this.tmpColor.lerp(this.tmpWhite, pulse * w.urgency * 0.35);
       }
-      vis.mat.color.copy(this.tmpColor);
+      // Crack-tint flicker (readable even with many players)
+      if (w.urgency > 0.3) {
+        const crack = Math.sin(t * 28 + slot.x * 0.1) > 0.35 ? 0.22 : 0;
+        this.tmpColor.lerp(this.tmpWhite, crack * w.urgency);
+      }
+      if (slot.occupied) this.tmpColor.lerp(this.tmpCyan, 0.2);
+      this.tileMesh.setColorAt(slot.index, this.tmpColor);
+      colorDirty = true;
 
-      const pulse = progress > 0 ? 0.5 + Math.sin(t * (15 + w.urgency * 14)) * 0.5 : 0;
-      const occPulse = vis.occupied ? 0.5 + Math.sin(t * 10) * 0.5 : 0;
-      vis.mat.opacity = w.opacity * (progress > 0 ? 0.68 + pulse * 0.3 : 1);
-      vis.mat.emissive.copy(this.tmpColor);
-      vis.mat.emissiveIntensity =
-        0.18 +
-        w.soft * 0.35 +
-        w.urgency * (0.45 + pulse * 0.55) +
-        (vis.occupied ? 0.3 + occPulse * 0.3 : 0);
-
-      vis.rimMat.color.setHex(
-        progress > 0.55 ? 0xffe86a : vis.occupied ? 0xffffff : 0xe8f4ff
+      // Satisfying fade feel via sink + squash + crack wobble (no material opacity)
+      const sink = w.soft * 2.5 + w.urgency * 7;
+      const wob = Math.sin(t * 22 + slot.x * 0.04) * w.wobble * 0.35;
+      const crackShake = w.urgency > 0.35 ? Math.sin(t * 40 + slot.z) * w.urgency * 1.4 : 0;
+      const pop = 1 + Math.sin(t * 20) * w.pulse * 0.05;
+      const squashY = 1 - w.urgency * 0.22 - w.soft * 0.06;
+      this.dummy.position.set(
+        slot.x + crackShake,
+        -slot.layer * LAYER_GAP + wob - sink,
+        slot.z + crackShake * 0.6
       );
-      vis.rimMat.opacity = 0.35 + (vis.occupied ? 0.3 : 0) + w.urgency * 0.4 + pulse * 0.15;
+      this.dummy.rotation.set(
+        Math.sin(t * 17) * w.urgency * 0.12,
+        0,
+        Math.cos(t * 15) * w.urgency * 0.12
+      );
+      this.dummy.scale.set(pop * (1 - w.urgency * 0.08), squashY, pop * (1 - w.urgency * 0.08));
+      this.dummy.updateMatrix();
+      this.tileMesh.setMatrixAt(slot.index, this.dummy.matrix);
+      matrixDirty = true;
+      slot.dirty = true;
 
-      const wob =
-        progress > 0 ? Math.sin(t * 24 + vis.x * 0.05) * w.wobble * 0.42 : 0;
-      vis.mesh.position.y = -vis.layer * LAYER_GAP + wob;
-      vis.mesh.rotation.x = progress > 0 ? Math.sin(t * 19) * w.urgency * 0.1 : 0;
-      vis.mesh.rotation.z = progress > 0 ? Math.cos(t * 17) * w.urgency * 0.1 : 0;
-      const pop = progress > 0 ? 1 + Math.sin(t * 22) * w.pulse * 0.055 : 1;
-      vis.mesh.scale.set(pop, 1 - w.urgency * 0.12, pop);
+      // Tiny debris sparks near collapse
+      if (w.urgency > 0.7 && throttleOk && Math.random() < 0.08) {
+        this.burst(slot.x, slot.z, slot.layer, 0xff8c00, 1);
+      }
     }
-    void dt;
+
+    if (matrixDirty) this.tileMesh.instanceMatrix.needsUpdate = true;
+    if (colorDirty && this.tileMesh.instanceColor) {
+      this.tileMesh.instanceColor.needsUpdate = true;
+    }
   }
 
-  private spawnFalling(vis: TileVisual) {
-    // Cap simultaneous debris meshes
-    if (this.falling.length > 24) {
-      const old = this.falling.shift();
-      if (old) {
-        old.mat.dispose();
-        old.mesh.removeFromParent();
+  // ─── Falling debris ──────────────────────────────────────────────────
+
+  private spawnFalling(slot: TileSlot) {
+    let idx = -1;
+    for (let i = 0; i < this.fallSlots.length; i++) {
+      if (!this.fallSlots[i].active) {
+        idx = i;
+        break;
       }
     }
-    const mat = vis.mat.clone();
-    mat.transparent = true;
-    mat.opacity = 0.95;
-    const mesh = new THREE.Mesh(getHexGeometry(), mat);
-    mesh.position.copy(vis.mesh.position);
-    mesh.rotation.copy(vis.mesh.rotation);
-    mesh.castShadow = false;
-    this.tileRoot.add(mesh);
-    this.falling.push({
-      mesh,
-      mat,
-      vx: (Math.random() - 0.5) * 55,
-      vy: -35 - Math.random() * 40,
-      vz: (Math.random() - 0.5) * 55,
-      spin: new THREE.Vector3(
-        (Math.random() - 0.5) * 5.5,
-        (Math.random() - 0.5) * 4,
-        (Math.random() - 0.5) * 5.5
-      ),
-      life: 0.9,
-      maxLife: 0.9,
-    });
-
-    this.burst(vis.x, vis.z, vis.layer, vis.baseColor.getHex(), 5);
+    if (idx < 0) {
+      // Steal oldest
+      idx = 0;
+      let oldest = this.fallSlots[0].life;
+      for (let i = 1; i < this.fallSlots.length; i++) {
+        if (this.fallSlots[i].life < oldest) {
+          oldest = this.fallSlots[i].life;
+          idx = i;
+        }
+      }
+    }
+    const f = this.fallSlots[idx];
+    f.active = true;
+    f.color.copy(slot.baseColor);
+    f.x = slot.x;
+    f.y = -slot.layer * LAYER_GAP;
+    f.z = slot.z;
+    f.vx = (Math.random() - 0.5) * 50;
+    f.vy = -40 - Math.random() * 35;
+    f.vz = (Math.random() - 0.5) * 50;
+    f.rx = 0;
+    f.ry = 0;
+    f.rz = 0;
+    f.spinX = (Math.random() - 0.5) * 5;
+    f.spinY = (Math.random() - 0.5) * 4;
+    f.spinZ = (Math.random() - 0.5) * 5;
+    f.life = 0.85;
+    f.maxLife = 0.85;
+    this.fallMesh.setColorAt(idx, f.color);
+    if (this.fallMesh.instanceColor) this.fallMesh.instanceColor.needsUpdate = true;
   }
 
   private updateFalling(dt: number) {
-    for (let i = this.falling.length - 1; i >= 0; i--) {
-      const f = this.falling[i];
+    let dirty = false;
+    for (let i = 0; i < this.fallSlots.length; i++) {
+      const f = this.fallSlots[i];
+      if (!f.active) continue;
       f.life -= dt;
-      f.vy -= 220 * dt;
-      f.mesh.position.x += f.vx * dt;
-      f.mesh.position.y += f.vy * dt;
-      f.mesh.position.z += f.vz * dt;
-      f.mesh.rotation.x += f.spin.x * dt;
-      f.mesh.rotation.y += f.spin.y * dt;
-      f.mesh.rotation.z += f.spin.z * dt;
-      f.mat.opacity = Math.max(0, (f.life / f.maxLife) * 0.95);
-      const s = 0.7 + (f.life / f.maxLife) * 0.3;
-      f.mesh.scale.setScalar(s);
+      f.vy -= 240 * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.z += f.vz * dt;
+      f.rx += f.spinX * dt;
+      f.ry += f.spinY * dt;
+      f.rz += f.spinZ * dt;
+      const a = Math.max(0, f.life / f.maxLife);
+      const s = 0.65 + a * 0.35;
       if (f.life <= 0) {
-        f.mat.dispose();
-        f.mesh.removeFromParent();
-        this.falling.splice(i, 1);
+        f.active = false;
+        this.fallMesh.setMatrixAt(i, this.hideMatrix);
+      } else {
+        this.dummy.position.set(f.x, f.y, f.z);
+        this.dummy.rotation.set(f.rx, f.ry, f.rz);
+        this.dummy.scale.setScalar(s);
+        this.dummy.updateMatrix();
+        this.fallMesh.setMatrixAt(i, this.dummy.matrix);
+        // Approximate fade via darkening (shared material opacity stays fixed)
+        this.tmpColor.copy(f.color).multiplyScalar(0.4 + a * 0.6);
+        this.fallMesh.setColorAt(i, this.tmpColor);
       }
+      dirty = true;
+    }
+    if (dirty) {
+      this.fallMesh.instanceMatrix.needsUpdate = true;
+      if (this.fallMesh.instanceColor) this.fallMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // ─── Particles ───────────────────────────────────────────────────────
+
+  private spawnWorldDust(x: number, y: number, z: number) {
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      if (p.active) continue;
+      p.active = true;
+      p.x = x + (Math.random() - 0.5) * 6;
+      p.y = y + 2;
+      p.z = z + (Math.random() - 0.5) * 6;
+      p.vx = (Math.random() - 0.5) * 20;
+      p.vy = 8 + Math.random() * 18;
+      p.vz = (Math.random() - 0.5) * 20;
+      p.life = 0.22;
+      p.scale = 0.45;
+      p.color.setHex(0xffffff);
+      this.particleMesh.setColorAt(i, p.color);
+      if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
+      break;
     }
   }
 
   private burst(x: number, z: number, layer: number, color: number, count: number) {
-    if (this.particles.length > 60) count = Math.min(count, 2);
     const origin = simToWorld(x, z, layer);
-    origin.y += 4;
-    const n = Math.min(count, 8);
-    for (let i = 0; i < n; i++) {
-      let mat = this.particleMatPool.pop();
-      if (!mat) mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
-      mat.color.setHex(color);
-      mat.opacity = 1;
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
-      mesh.position.copy(origin);
-      mesh.scale.setScalar(0.55 + Math.random() * 0.7);
-      mesh.frustumCulled = true;
-      this.scene.add(mesh);
+    origin.y += 5;
+    let spawned = 0;
+    const want = Math.min(count, 5);
+    for (let i = 0; i < this.particles.length && spawned < want; i++) {
+      const p = this.particles[i];
+      if (p.active) continue;
+      p.active = true;
+      p.x = origin.x;
+      p.y = origin.y;
+      p.z = origin.z;
       const a = Math.random() * Math.PI * 2;
-      const sp = 35 + Math.random() * 70;
-      this.particles.push({
-        mesh,
-        vx: Math.cos(a) * sp,
-        vy: 35 + Math.random() * 60,
-        vz: Math.sin(a) * sp,
-        life: 0.32 + Math.random() * 0.22,
-      });
+      const sp = 30 + Math.random() * 55;
+      p.vx = Math.cos(a) * sp;
+      p.vy = 30 + Math.random() * 50;
+      p.vz = Math.sin(a) * sp;
+      p.life = 0.28 + Math.random() * 0.18;
+      p.scale = 0.5 + Math.random() * 0.7;
+      p.color.setHex(color);
+      this.particleMesh.setColorAt(i, p.color);
+      spawned++;
+    }
+    if (spawned && this.particleMesh.instanceColor) {
+      this.particleMesh.instanceColor.needsUpdate = true;
     }
   }
 
   private updateParticles(dt: number) {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
+    let dirty = false;
+    for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
+      if (!p.active) continue;
       p.life -= dt;
-      p.vy -= 280 * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.max(0, p.life * 2.4);
+      p.vy -= 260 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
       if (p.life <= 0) {
-        p.mesh.removeFromParent();
-        this.particleMatPool.push(mat);
-        this.particles.splice(i, 1);
+        p.active = false;
+        this.particleMesh.setMatrixAt(i, this.hideMatrix);
+      } else {
+        const s = p.scale * Math.max(0.15, p.life * 3);
+        this.dummy.position.set(p.x, p.y, p.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(s);
+        this.dummy.updateMatrix();
+        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
       }
+      dirty = true;
     }
+    if (dirty) this.particleMesh.instanceMatrix.needsUpdate = true;
   }
+
+  // ─── Players / camera ────────────────────────────────────────────────
 
   private updatePlayers(dt: number) {
     for (const ip of this.players.values()) {
-      ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
-      this.tmpBlended.copy(ip.target);
-      this.tmpBlended.y = -ip.renderLayer * LAYER_GAP + PLAYER_Y_LIFT;
+      ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 8);
+      const y = -ip.renderLayer * LAYER_GAP + PLAYER_Y_LIFT;
+      this.dummy.position.set(ip.target.x, y, ip.target.z);
+      // reuse dummy.position as the blend target without allocating
+      const target = ip.target;
+      target.y = y;
       const speed = Math.hypot(ip.vx, ip.vy);
-      ip.figure.update(dt, this.tmpBlended, ip.vx, ip.vy, speed, ip.alive);
+      if (ip.alive && speed > 55 && this.localIds.has(ip.id) && Math.random() < dt * 3.2) {
+        Sfx.footstep();
+        this.spawnWorldDust(ip.target.x, ip.target.y, ip.target.z);
+      }
+      ip.figure.update(dt, target, ip.vx, ip.vy, speed, ip.alive);
     }
   }
 
   private updateCamera(dt: number) {
-    if (this.overviewCamera) {
-      this.updateOverviewCamera(dt);
-    } else {
-      this.updateFollowCamera(dt);
-    }
+    if (this.overviewCamera) this.updateOverviewCamera(dt);
+    else this.updateFollowCamera(dt);
 
-    let shakeX = 0;
-    let shakeY = 0;
-    if (this.shake > 0) {
-      this.shake = Math.max(0, this.shake - dt * 1.8);
-      shakeX = (Math.random() - 0.5) * this.shake * 5;
-      shakeY = (Math.random() - 0.5) * this.shake * 3.5;
-    }
-
-    this.camera.position.set(this.camPos.x + shakeX, this.camPos.y + shakeY, this.camPos.z);
+    // Stable camera — no random shake (was a major "laggy / jitter" source)
+    this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
   }
 
-  /** Steeper overview — stack fills frame; players less occluded by hex faces. */
   private updateOverviewCamera(dt: number) {
     const focus = new THREE.Vector3();
     let n = 0;
@@ -630,6 +821,7 @@ export class HexFallScene {
       focus.add(ip.figure.group.position);
       n++;
     }
+    // Aim at mid-stack so all 4 layers stay readable
     const desiredTarget = new THREE.Vector3(
       0,
       -this.layerCount * LAYER_GAP * OVERVIEW_LOOK_Y_FACTOR,
@@ -639,22 +831,18 @@ export class HexFallScene {
       focus.multiplyScalar(1 / n);
       desiredTarget.x = focus.x * 0.18;
       desiredTarget.z = focus.z * 0.18;
-      // Bias look slightly upward so stick figures sit above hex tops in frame
-      desiredTarget.y += 12;
     }
-    this.camTarget.lerp(desiredTarget, Math.min(1, dt * 2.4));
+    this.camTarget.lerp(desiredTarget, 1 - Math.exp(-2.8 * dt));
 
     const extent = HEX_SIZE * Math.sqrt(3) * Math.max(HEX_RADIUS, 4);
-    const orbit = Math.sin(this.timeAcc * 0.08) * 6;
     const desiredPos = new THREE.Vector3(
-      this.camTarget.x + orbit,
-      extent * OVERVIEW_HEIGHT_SCALE + this.layerCount * 6,
+      this.camTarget.x + extent * 0.08,
+      extent * OVERVIEW_HEIGHT_SCALE + this.layerCount * LAYER_GAP * 0.35,
       this.camTarget.z + extent * OVERVIEW_DIST_SCALE
     );
-    this.camPos.lerp(desiredPos, Math.min(1, dt * 1.8));
+    this.camPos.lerp(desiredPos, 1 - Math.exp(-2.2 * dt));
   }
 
-  /** Third-person chase behind local / living players (online). */
   private updateFollowCamera(dt: number) {
     const focus = new THREE.Vector3();
     let n = 0;
@@ -675,42 +863,33 @@ export class HexFallScene {
     else focus.set(0, 0, 0);
 
     const desiredTarget = focus.clone();
-    desiredTarget.y += 14;
-    this.camTarget.lerp(desiredTarget, Math.min(1, dt * 3.5));
+    desiredTarget.y += 12;
+    this.camTarget.lerp(desiredTarget, 1 - Math.exp(-3.2 * dt));
 
-    const orbit = Math.sin(this.timeAcc * 0.18) * 14;
     const desiredPos = new THREE.Vector3(
-      this.camTarget.x + orbit,
+      this.camTarget.x,
       this.camTarget.y + FOLLOW_HEIGHT,
       this.camTarget.z + FOLLOW_DIST
     );
-    this.camPos.lerp(desiredPos, Math.min(1, dt * 2.2));
+    this.camPos.lerp(desiredPos, 1 - Math.exp(-2.0 * dt));
   }
 
   private buildRails() {
     const radius = HEX_SIZE * Math.sqrt(3) * (HEX_RADIUS + 0.55);
-    const barMat = new THREE.MeshStandardMaterial({
-      roughness: 0.42,
-      metalness: 0.18,
-      emissive: 0x221510,
-      emissiveIntensity: 0.12,
-    });
-    const postMat = new THREE.MeshStandardMaterial({
+    const barMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const postMat = new THREE.MeshLambertMaterial({
       color: 0x6b3ab5,
-      roughness: 0.42,
-      metalness: 0.16,
-      emissive: 0x3a1a70,
-      emissiveIntensity: 0.22,
+      emissive: 0x2a1050,
+      emissiveIntensity: 0.2,
     });
     this.railMats = [barMat, postMat];
 
-    // Instanced rail bars + posts — 2 draw calls instead of ~80 meshes
-    const segs = 16;
-    const barGeo = new THREE.BoxGeometry(1, 3.6, 3.6);
-    const postGeo = new THREE.CylinderGeometry(1.5, 1.5, 14, 5);
+    const segs = 14;
+    const barGeo = new THREE.BoxGeometry(1, 3.4, 3.4);
+    const postGeo = new THREE.CylinderGeometry(1.4, 1.4, 13, 5);
+    this.railGeos = [barGeo, postGeo];
     const barInst = new THREE.InstancedMesh(barGeo, barMat, segs);
     const postInst = new THREE.InstancedMesh(postGeo, postMat, segs);
-    const dummy = new THREE.Object3D();
     const cYellow = new THREE.Color(0xffd200);
     const cPurple = new THREE.Color(0x6b3ab5);
     const cBlue = new THREE.Color(0x3dbfff);
@@ -721,18 +900,18 @@ export class HexFallScene {
       const mid = (a0 + a1) / 2;
       const len = radius * Math.sin(Math.PI / segs) * 2;
 
-      dummy.position.set(Math.cos(mid) * radius, 6, Math.sin(mid) * radius);
-      dummy.rotation.set(0, -mid + Math.PI / 2, 0);
-      dummy.scale.set(len * 0.96, 1, 1);
-      dummy.updateMatrix();
-      barInst.setMatrixAt(i, dummy.matrix);
+      this.dummy.position.set(Math.cos(mid) * radius, 5.5, Math.sin(mid) * radius);
+      this.dummy.rotation.set(0, -mid + Math.PI / 2, 0);
+      this.dummy.scale.set(len * 0.96, 1, 1);
+      this.dummy.updateMatrix();
+      barInst.setMatrixAt(i, this.dummy.matrix);
       barInst.setColorAt(i, i % 3 === 0 ? cYellow : i % 3 === 1 ? cPurple : cBlue);
 
-      dummy.position.set(Math.cos(a0) * radius, 2.5, Math.sin(a0) * radius);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      postInst.setMatrixAt(i, dummy.matrix);
+      this.dummy.position.set(Math.cos(a0) * radius, 2.2, Math.sin(a0) * radius);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      postInst.setMatrixAt(i, this.dummy.matrix);
     }
 
     barInst.instanceMatrix.needsUpdate = true;
@@ -740,9 +919,32 @@ export class HexFallScene {
     postInst.instanceMatrix.needsUpdate = true;
     barInst.castShadow = false;
     postInst.castShadow = false;
-    barInst.frustumCulled = true;
-    postInst.frustumCulled = true;
-
     this.railRoot.add(barInst, postInst);
+
+    // Simple rear arch + crown (mockup landmark, few meshes)
+    const archMat = new THREE.MeshLambertMaterial({
+      color: 0x6b3ab5,
+      emissive: 0x2a1055,
+      emissiveIntensity: 0.25,
+    });
+    this.railMats.push(archMat);
+    const postGeoA = new THREE.BoxGeometry(18, 55, 14);
+    const lintelGeo = new THREE.BoxGeometry(110, 16, 16);
+    const crownGeo = new THREE.ConeGeometry(10, 14, 5);
+    this.railGeos.push(postGeoA, lintelGeo, crownGeo);
+    const archY = 8;
+    const left = new THREE.Mesh(postGeoA, archMat);
+    left.position.set(-42, archY + 10, -radius * 0.92);
+    const right = new THREE.Mesh(postGeoA, archMat);
+    right.position.set(42, archY + 10, -radius * 0.92);
+    const lintel = new THREE.Mesh(lintelGeo, archMat);
+    lintel.position.set(0, archY + 42, -radius * 0.92);
+    this.railRoot.add(left, right, lintel);
+
+    const crownMat = new THREE.MeshBasicMaterial({ color: 0xffd200 });
+    this.railMats.push(crownMat);
+    const crown = new THREE.Mesh(crownGeo, crownMat);
+    crown.position.set(0, archY + 58, -radius * 0.92);
+    this.railRoot.add(crown);
   }
 }

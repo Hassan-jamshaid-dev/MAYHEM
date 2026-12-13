@@ -6,16 +6,15 @@ export const TILE_RADIUS = HEX_SIZE * HEX_TILE_FILL;
 /** Chunky plastic block depth — matches mockup extruded tiles. */
 export const TILE_THICKNESS = 14;
 /** Vertical gap between layer centers in 3D (overview must show all layers). */
-export const LAYER_GAP = 38;
+export const LAYER_GAP = 42;
 
 export function simToWorld(x: number, y: number, layer: number): THREE.Vector3 {
   return new THREE.Vector3(x, -layer * LAYER_GAP, y);
 }
 
 let sharedHex: THREE.BufferGeometry | null = null;
-let sharedHexEdges: THREE.BufferGeometry | null = null;
 
-/** Soft-beveled hex prism — plastic toy block, not a flat plane. */
+/** Soft-beveled hex prism — plastic toy block, lean tessellation. */
 export function getHexGeometry(): THREE.BufferGeometry {
   if (!sharedHex) {
     sharedHex = buildBeveledHex(TILE_RADIUS, TILE_THICKNESS);
@@ -23,18 +22,8 @@ export function getHexGeometry(): THREE.BufferGeometry {
   return sharedHex;
 }
 
-/** Thin rim outline geo for gold/cyan edge catch-light. */
-export function getHexEdgeGeometry(): THREE.BufferGeometry {
-  if (!sharedHexEdges) {
-    const edges = new THREE.EdgesGeometry(getHexGeometry(), 28);
-    sharedHexEdges = edges;
-  }
-  return sharedHexEdges;
-}
-
 function buildBeveledHex(radius: number, thickness: number): THREE.BufferGeometry {
   const shape = new THREE.Shape();
-  // Flat-top hex in XY before extrude (matches flat-top axial layout)
   for (let i = 0; i < 6; i++) {
     const a = Math.PI / 6 + (i * Math.PI) / 3;
     const x = Math.cos(a) * radius;
@@ -44,18 +33,16 @@ function buildBeveledHex(radius: number, thickness: number): THREE.BufferGeometr
   }
   shape.closePath();
 
-  // Lower bevelSegments / no heavy tessellation — big win vs clearcoat Physical mats
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: thickness,
     bevelEnabled: true,
-    bevelThickness: Math.min(1.8, thickness * 0.14),
-    bevelSize: Math.min(1.5, radius * 0.055),
+    bevelThickness: Math.min(1.6, thickness * 0.12),
+    bevelSize: Math.min(1.3, radius * 0.05),
     bevelOffset: 0,
     bevelSegments: 1,
     curveSegments: 1,
   });
 
-  // Extrude along +Z → stand upright on Y, centered like old cylinder
   geo.rotateX(-Math.PI / 2);
   geo.computeBoundingBox();
   const bb = geo.boundingBox!;
@@ -68,6 +55,4 @@ function buildBeveledHex(radius: number, thickness: number): THREE.BufferGeometr
 export function disposeSharedGeometry() {
   sharedHex?.dispose();
   sharedHex = null;
-  sharedHexEdges?.dispose();
-  sharedHexEdges = null;
 }

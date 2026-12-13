@@ -10,7 +10,9 @@ function formatTime(sec: number) {
 /** Arcade HUD overlay matching the Hex Fall sky-kingdom mockup. */
 export default function HexFallHud({ state }: { state: GameStateSnapshot }) {
   const total = state.players.length;
-  const label = total === 1 ? '1 Player' : `${total} Players`;
+  const alive = state.players.filter((p) => p.alive).length;
+  const label = `${alive}/${total} Alive`;
+  const urgent = state.timeLeft <= 15;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
@@ -46,7 +48,13 @@ export default function HexFallHud({ state }: { state: GameStateSnapshot }) {
       </div>
 
       {/* Timer pill — top center */}
-      <div className="absolute left-1/2 top-2 flex -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full border-[3.5px] border-black bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C] px-4 py-1.5 shadow-[0_6px_0_0_rgba(0,0,0,0.4),inset_0_0_0_2px_rgba(255,210,0,0.3)] sm:top-3 sm:px-5 sm:py-2">
+      <div
+        className={`absolute left-1/2 top-2 flex -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full border-[3.5px] border-black px-4 py-1.5 shadow-[0_6px_0_0_rgba(0,0,0,0.4),inset_0_0_0_2px_rgba(255,210,0,0.3)] sm:top-3 sm:px-5 sm:py-2 ${
+          urgent
+            ? 'bg-gradient-to-b from-[#FF6B6B] to-[#C62828]'
+            : 'bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C]'
+        }`}
+      >
         <span className="pointer-events-none absolute inset-x-2 top-1 h-[50%] rounded-full bg-gradient-to-b from-white/28 to-transparent" />
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden className="relative">
           <circle cx="12" cy="13" r="7" stroke="#FFD200" strokeWidth="2.4" />

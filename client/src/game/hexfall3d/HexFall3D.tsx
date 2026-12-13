@@ -37,7 +37,9 @@ export default function HexFall3D({
     scene.setLocalPlayers(localPlayerIds);
     scene.setOverviewCamera(overviewCamera);
 
+    let alive = true;
     const loop = () => {
+      if (!alive) return;
       scene.tick();
       rafRef.current = requestAnimationFrame(loop);
     };
@@ -54,6 +56,7 @@ export default function HexFall3D({
     ro.observe(host);
 
     return () => {
+      alive = false;
       cancelAnimationFrame(rafRef.current);
       ro.disconnect();
       scene.dispose();

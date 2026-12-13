@@ -85,6 +85,17 @@ export type BodySwapDrawContext = {
   burst?: (x: number, y: number, color: number, n: number) => void;
 };
 
+type SwapFx = {
+  life: number;
+  max: number;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  colorA: number;
+  colorB: number;
+};
+
 /**
  * Body Swap sky-party presentation — checkered floating arena, crown screens,
  * crafted boards, glossy fire orbs, mockup-scale swap swirls, juice everywhere.
@@ -97,6 +108,8 @@ export class BodySwapWorld {
   private fighterState = new Map<string, FighterState>();
   private clashCooldown = 0;
   private knownBubbles = new Set<string>();
+  private swapFx: SwapFx[] = [];
+  private vanishIds = new Map<string, number>();
 
   reset() {
     this.particles = [];
@@ -105,6 +118,28 @@ export class BodySwapWorld {
     this.fighterState.clear();
     this.clashCooldown = 0;
     this.knownBubbles.clear();
+    this.swapFx = [];
+    this.vanishIds.clear();
+  }
+
+  /** Authoritative swap observed — powerful telegraph trail + disappear/reappear. */
+  onSwap(a: BodySwapPlayerView, b: BodySwapPlayerView) {
+    this.swapFx.push({
+      life: 0.55,
+      max: 0.55,
+      ax: a.render.x,
+      ay: a.render.y,
+      bx: b.render.x,
+      by: b.render.y,
+      colorA: this.hex(a.color),
+      colorB: this.hex(b.color),
+    });
+    this.vanishIds.set(a.id, 0.28);
+    this.vanishIds.set(b.id, 0.28);
+    this.spawnPaintBurst(a.render.x, a.render.y, this.hex(a.color), 10);
+    this.spawnPaintBurst(b.render.x, b.render.y, this.hex(b.color), 10);
+    this.spawnSparks(a.render.x, a.render.y, 8);
+    this.spawnSparks(b.render.x, b.render.y, 8);
   }
 
   private pushParticle(p: Particle) {
@@ -208,16 +243,17 @@ export class BodySwapWorld {
     }
   }
 
-  private spawnRunPuff(x: number, y: number) {
+  /** Soft float wisp under hovering fighters (not foot-run dust). */
+  private spawnFloatWisp(x: number, y: number) {
     this.pushParticle({
-      x: x + (Math.random() - 0.5) * 12,
-      y: y + 12,
-      vx: (Math.random() - 0.5) * 24,
-      vy: -12 - Math.random() * 24,
-      life: 0.32 + Math.random() * 0.18,
-      max: 0.5,
-      color: 0xffffff,
-      size: 6 + Math.random() * 5,
+      x: x + (Math.random() - 0.5) * 10,
+      y: y + 10 + Math.random() * 4,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -28 - Math.random() * 22,
+      life: 0.38 + Math.random() * 0.22,
+      max: 0.55,
+      color: Math.random() > 0.45 ? 0xb8e8ff : 0xffffff,
+      size: 3 + Math.random() * 3.5,
       kind: 'puff',
     });
   }
@@ -249,6 +285,15 @@ export class BodySwapWorld {
         if (trails[i].life <= 0) trails.splice(i, 1);
       }
     }
+    for (let i = this.swapFx.length - 1; i >= 0; i--) {
+      this.swapFx[i].life -= dt;
+      if (this.swapFx[i].life <= 0) this.swapFx.splice(i, 1);
+    }
+    for (const [id, t] of this.vanishIds) {
+      const next = t - dt;
+      if (next <= 0) this.vanishIds.delete(id);
+      else this.vanishIds.set(id, next);
+    }
     if (this.clashCooldown > 0) this.clashCooldown = Math.max(0, this.clashCooldown - dt);
   }
 
@@ -265,6 +310,8 @@ export class BodySwapWorld {
     this.drawFloatingArena(g, ox, oy, arena, time);
     this.drawBoards(g, ox, oy, boards, time);
     this.drawBubbles(g, fx, ox, oy, bubbles, time);
+    this.drawSwapFx(fx, ox, oy, time);
+    this.drawLocalTargetTelegraph(fx, ox, oy, players, ctx.localIds, time);
 
     const living = players.filter((p) => p.alive);
     for (let i = 0; i < living.length; i++) {
@@ -318,7 +365,17 @@ export class BodySwapWorld {
       this.updateHpVisual(ip, dt);
 
       const speed = Math.hypot(ip.target.x - ip.prev.x, ip.target.y - ip.prev.y);
-      if (speed > 3.5 && Math.random() < dt * 8) this.spawnRunPuff(ip.render.x, ip.render.y);
+      if (speed > 3.5 && Math.random() < dt * 5) this.spawnFloatWisp(ip.render.x, ip.render.y);
+
+      const vanish = this.vanishIds.get(ip.id) ?? 0;
+      if (vanish > 0) {
+        // Disappear / reappear shell during authoritative swap
+        const pulse = vanish / 0.28;
+        fx.fillStyle(0xffffff, 0.35 * pulse);
+        fx.fillCircle(x, y - 8, 36 * (1.2 - pulse * 0.4));
+        fx.lineStyle(3, 0xffe86a, 0.7 * pulse);
+        fx.strokeCircle(x, y - 8, 28 + (1 - pulse) * 30);
+      }
 
       if (ip.cooldown && ip.cooldown > 4.5) {
         this.drawSwapBurst(fx, x, y, time, ip.cooldown);
@@ -801,6 +858,117 @@ export class BodySwapWorld {
       g.fillTriangle(x, y - r * 0.18, x - r * 0.15, y + r * 0.24, x + r * 0.15, y + r * 0.24);
       g.fillStyle(0xffffff, 0.95);
       g.fillCircle(x, y + r * 0.04, r * 0.1);
+    }
+  }
+
+  /** Curved targeting arrow from each local fighter to nearest living foe. */
+  private drawLocalTargetTelegraph(
+    fx: Phaser.GameObjects.Graphics,
+    ox: number,
+    oy: number,
+    players: BodySwapPlayerView[],
+    localIds: Set<string>,
+    time: number
+  ) {
+    for (const me of players) {
+      if (!me.alive || !localIds.has(me.id)) continue;
+      if ((me.cooldown ?? 0) > 0.05) continue;
+      let best: BodySwapPlayerView | null = null;
+      let bestD = Infinity;
+      for (const o of players) {
+        if (!o.alive || o.id === me.id) continue;
+        const d = Math.hypot(o.render.x - me.render.x, o.render.y - me.render.y);
+        if (d < bestD) {
+          bestD = d;
+          best = o;
+        }
+      }
+      if (!best) continue;
+
+      const ax = ox + me.render.x;
+      const ay = oy + me.render.y;
+      const bx = ox + best.render.x;
+      const by = oy + best.render.y;
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2 - 28 - Math.sin(time * 4) * 4;
+      const pulse = 0.55 + Math.sin(time * 6) * 0.25;
+
+      // Soft energy bubbles on both ends
+      fx.fillStyle(0xffffff, 0.12 * pulse);
+      fx.fillCircle(ax, ay - 6, 34);
+      fx.fillStyle(0xffe86a, 0.16 * pulse);
+      fx.fillCircle(bx, by - 6, 36);
+      fx.lineStyle(2.5, 0xffffff, 0.55 * pulse);
+      fx.strokeCircle(bx, by - 6, 30 + Math.sin(time * 8) * 3);
+
+      // Curved trail
+      fx.lineStyle(5, 0x111111, 0.35 * pulse);
+      this.strokeCurve(fx, ax, ay - 10, mx, my, bx, by - 10);
+      fx.lineStyle(3, 0xffffff, 0.85 * pulse);
+      this.strokeCurve(fx, ax, ay - 10, mx, my, bx, by - 10);
+      fx.lineStyle(2, 0xffe86a, 0.7 * pulse);
+      this.strokeCurve(fx, ax, ay - 10, mx, my, bx, by - 10);
+
+      // Arrow head at target
+      const ang = Math.atan2(by - my, bx - mx);
+      const hx = bx - Math.cos(ang) * 18;
+      const hy = by - 10 - Math.sin(ang) * 18;
+      fx.fillStyle(0xffffff, 0.95 * pulse);
+      fx.fillTriangle(
+        bx,
+        by - 10,
+        hx + Math.cos(ang + 1.4) * 10,
+        hy + Math.sin(ang + 1.4) * 10,
+        hx + Math.cos(ang - 1.4) * 10,
+        hy + Math.sin(ang - 1.4) * 10
+      );
+    }
+  }
+
+  private strokeCurve(
+    fx: Phaser.GameObjects.Graphics,
+    x0: number,
+    y0: number,
+    cx: number,
+    cy: number,
+    x1: number,
+    y1: number
+  ) {
+    fx.beginPath();
+    const segs = 16;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const u = 1 - t;
+      const px = u * u * x0 + 2 * u * t * cx + t * t * x1;
+      const py = u * u * y0 + 2 * u * t * cy + t * t * y1;
+      if (i === 0) fx.moveTo(px, py);
+      else fx.lineTo(px, py);
+    }
+    fx.strokePath();
+  }
+
+  private drawSwapFx(fx: Phaser.GameObjects.Graphics, ox: number, oy: number, time: number) {
+    for (const s of this.swapFx) {
+      const a = Math.max(0, s.life / s.max);
+      const ax = ox + s.ax;
+      const ay = oy + s.ay;
+      const bx = ox + s.bx;
+      const by = oy + s.by;
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2 - 40 * a;
+
+      fx.lineStyle(8, 0xffffff, a * 0.35);
+      this.strokeCurve(fx, ax, ay, mx, my, bx, by);
+      fx.lineStyle(4, s.colorA, a * 0.8);
+      this.strokeCurve(fx, ax, ay, mx, my, bx, by);
+      fx.lineStyle(4, s.colorB, a * 0.8);
+      this.strokeCurve(fx, bx, by, mx, my + 12, ax, ay);
+
+      fx.fillStyle(0xffffff, a * 0.5);
+      fx.fillCircle(ax, ay, 22 * a);
+      fx.fillCircle(bx, by, 22 * a);
+      fx.fillStyle(0xffe86a, a * 0.4);
+      fx.fillCircle(mx, my, 16 + Math.sin(time * 20) * 4);
     }
   }
 

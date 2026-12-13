@@ -233,34 +233,70 @@ export class BodySwapEngine implements GameEngine {
     this.shuffleFlash = 1.6;
   }
 
+  /**
+   * Resolve swaps fairly in one simultaneous pass:
+   * - Deterministic order by player id
+   * - Each fighter claimed at most once per tick (no chain / double-target steal)
+   * - Positions re-validated against boards + arena after teleport
+   */
   private processSwaps() {
-    for (const [id] of this.pendingSwap) {
+    const requesters = [...this.pendingSwap.keys()].sort();
+    this.pendingSwap.clear();
+
+    type Pair = { a: SimPlayer; b: SimPlayer };
+    const pairs: Pair[] = [];
+    const claimed = new Set<string>();
+
+    for (const id of requesters) {
       const me = this.players.find((p) => p.id === id);
       if (!me || !me.alive || me.cooldown > 0) continue;
+      if (claimed.has(me.id)) continue;
+
       let best: SimPlayer | null = null;
       let bestDist = Infinity;
       for (const o of this.players) {
         if (o.id === me.id || !o.alive) continue;
+        if (claimed.has(o.id)) continue;
         const d = Math.hypot(o.x - me.x, o.y - me.y);
         if (d < bestDist) {
           bestDist = d;
           best = o;
         }
       }
-      if (best) {
-        const tx = me.x;
-        const ty = me.y;
-        me.x = best.x;
-        me.y = best.y;
-        best.x = tx;
-        best.y = ty;
-        const ta = me.angle;
-        me.angle = best.angle;
-        best.angle = ta;
-        me.cooldown = BODY_SWAP_COOLDOWN_SEC;
-      }
+      if (!best) continue;
+      claimed.add(me.id);
+      claimed.add(best.id);
+      pairs.push({ a: me, b: best });
     }
-    this.pendingSwap.clear();
+
+    for (const { a, b } of pairs) {
+      const ax = a.x;
+      const ay = a.y;
+      const bx = b.x;
+      const by = b.y;
+      const aa = a.angle;
+      const ba = b.angle;
+
+      const aPos = this.validateSwapPos(bx, by);
+      const bPos = this.validateSwapPos(ax, ay);
+      a.x = aPos.x;
+      a.y = aPos.y;
+      b.x = bPos.x;
+      b.y = bPos.y;
+      a.angle = ba;
+      b.angle = aa;
+      a.vx = 0;
+      a.vy = 0;
+      b.vx = 0;
+      b.vy = 0;
+      a.cooldown = BODY_SWAP_COOLDOWN_SEC;
+      // Partner does not share cooldown — only initiator pays
+    }
+  }
+
+  private validateSwapPos(x: number, y: number) {
+    const cleared = resolveBoardCollisions(x, y, BODY_SWAP_PLAYER_RADIUS);
+    return clampToArena(cleared.x, cleared.y, BODY_SWAP_PLAYER_RADIUS);
   }
 
   /**

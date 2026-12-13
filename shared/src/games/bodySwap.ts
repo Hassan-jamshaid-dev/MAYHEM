@@ -19,8 +19,8 @@ import {
 
 export const BODY_SWAP_ARENA_W = 720;
 export const BODY_SWAP_ARENA_H = 480;
-/** Party pacing — was 152 (sluggish); ~182 feels responsive without zippy. */
-export const BODY_SWAP_SPEED = 182;
+/** Party pacing — snappy float duel (was ~182; ~280 reads arcade-fast). */
+export const BODY_SWAP_SPEED = 280;
 export const BODY_SWAP_PLAYER_RADIUS = 14;
 
 export {

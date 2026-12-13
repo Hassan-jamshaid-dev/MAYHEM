@@ -75,8 +75,10 @@ export class MayhemGameScene extends Phaser.Scene {
   private lastPlayerLayer = new Map<string, number>();
   private lastShufflesDone = 0;
   private lastHp = new Map<string, number>();
+  private lastCooldown = new Map<string, number>();
   private shuffleBanner = 0;
   private bodySwapWorld = new BodySwapWorld();
+  private swapPaired = new Set<string>();
 
   constructor() {
     super('MayhemGame');
@@ -126,8 +128,10 @@ export class MayhemGameScene extends Phaser.Scene {
       this.lastScores.clear();
       this.lastPlayerLayer.clear();
       this.lastHp.clear();
+      this.lastCooldown.clear();
       this.lastShufflesDone = 0;
       this.shuffleBanner = 0;
+      this.swapPaired.clear();
       this.bodySwapWorld.reset();
       this.rebuildDecor();
       this.cameras.main.setBackgroundColor(this.skyFor(state.gameId));
@@ -200,6 +204,7 @@ export class MayhemGameScene extends Phaser.Scene {
         this.players.set(p.id, ip);
         this.lastPlayerLayer.set(p.id, layer);
         this.lastHp.set(p.id, ip.hp);
+        this.lastCooldown.set(p.id, p.cooldown ?? 0);
       } else {
         const dx = p.x - ip.target.x;
         const dy = p.y - ip.target.y;
@@ -214,6 +219,88 @@ export class MayhemGameScene extends Phaser.Scene {
           this.burst(p.x, p.y, Phaser.Display.Color.HexStringToColor(p.color).color, 10);
           Sfx.hit();
         }
+
+        // Body Swap: detect authoritative teleport (cooldown jump + large move)
+        if (state.gameId === 'body_swap' && p.alive) {
+          const prevCd = this.lastCooldown.get(p.id) ?? 0;
+          const nextCd = p.cooldown ?? 0;
+          if (prevCd < 0.4 && nextCd > 4.2 && dist > 18 && !this.swapPaired.has(p.id)) {
+            // Find partner — nearest player who also jumped / is near old pos of this one
+            let partner: InterpPlayer | null = null;
+            let best = Infinity;
+            for (const other of this.players.values()) {
+              if (other.id === p.id || !other.alive) continue;
+              const toOld = Math.hypot(other.target.x - ip.target.x, other.target.y - ip.target.y);
+              const fromNew = Math.hypot(other.target.x - p.x, other.target.y - p.y);
+              // Partner should be near our old position OR also teleporting toward us
+              const score = Math.min(toOld, fromNew);
+              if (score < best) {
+                best = score;
+                partner = other;
+              }
+            }
+            // Prefer partner whose new pos ≈ our old pos
+            for (const op of state.players) {
+              if (op.id === p.id || !op.alive) continue;
+              const dOld = Math.hypot(op.x - ip.target.x, op.y - ip.target.y);
+              if (dOld < best + 8) {
+                partner = this.players.get(op.id) || partner;
+                best = dOld;
+              }
+            }
+            if (partner) {
+              this.swapPaired.add(p.id);
+              this.swapPaired.add(partner.id);
+              const viewA = {
+                id: p.id,
+                displayName: p.displayName,
+                color: p.color,
+                alive: true,
+                render: { x: ip.target.x, y: ip.target.y },
+                prev: { x: ip.target.x, y: ip.target.y },
+                target: { x: p.x, y: p.y },
+                squash: 1.2,
+                hitFlash: 0.2,
+                trail: [],
+                hp: p.hp ?? 100,
+                maxHp: p.maxHp ?? 100,
+                angle: p.angle ?? 0,
+                cooldown: nextCd,
+                fireBuff: p.fireBuff ?? 0,
+              };
+              const viewB = {
+                id: partner.id,
+                displayName: partner.displayName,
+                color: partner.color,
+                alive: true,
+                render: { x: partner.target.x, y: partner.target.y },
+                prev: { ...partner.target },
+                target: { ...partner.target },
+                squash: 1.2,
+                hitFlash: 0.2,
+                trail: [],
+                hp: partner.hp,
+                maxHp: partner.maxHp,
+                angle: partner.angle,
+                cooldown: partner.cooldown,
+                fireBuff: partner.fireBuff,
+              };
+              this.bodySwapWorld.onSwap(viewA, viewB);
+              ip.squash = 1.28;
+              partner.squash = 1.28;
+              this.shake = Math.max(this.shake, 0.28);
+              Sfx.swapTeleport();
+              Sfx.swapSuccess();
+              setTimeout(() => Sfx.swapArrive(), 80);
+              setTimeout(() => {
+                this.swapPaired.delete(p.id);
+                this.swapPaired.delete(partner!.id);
+              }, 400);
+            }
+          }
+          this.lastCooldown.set(p.id, nextCd);
+        }
+
         ip.prev = { ...ip.target };
         ip.target = { x: p.x, y: p.y };
         ip.displayName = p.displayName;
@@ -234,7 +321,7 @@ export class MayhemGameScene extends Phaser.Scene {
           this.bodySwapWorld.onFirePickup(p.x, p.y);
           this.shake = Math.max(this.shake, 0.18);
           this.burst(p.x, p.y, 0xff8c00, 14);
-          Sfx.pop();
+          Sfx.collect();
         }
         ip.fireBuff = nextFire;
         const hp = p.hp ?? ip.hp;
@@ -289,7 +376,7 @@ export class MayhemGameScene extends Phaser.Scene {
         if (t.fallingAt && !this.lastFalling.has(t.key)) {
           this.lastFalling.add(t.key);
           this.burst(t.x, t.y, 0xffd200, 10);
-          Sfx.pop();
+          Sfx.tileActivate();
         }
         if (!t.solid && (this.lastFalling.has(t.key) || this.knownSolid.has(t.key))) {
           const col = HexFallWorld.palette(t.key);
@@ -302,6 +389,7 @@ export class MayhemGameScene extends Phaser.Scene {
           this.lastFalling.delete(t.key);
           this.knownSolid.delete(t.key);
           this.shake = Math.max(this.shake, 0.18);
+          Sfx.tileFall();
         }
       }
     }

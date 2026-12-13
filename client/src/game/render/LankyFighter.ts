@@ -13,7 +13,7 @@ export type FighterDrawOpts = {
   highlight: boolean;
   squash: number;
   hitFlash: number;
-  /** World-space speed magnitude for gait intensity. */
+  /** World-space speed magnitude for float intensity. */
   speed: number;
   time: number;
   anim: FighterAnim;
@@ -100,8 +100,8 @@ function drawCapsuleLimb(
 }
 
 /**
- * Fall Guys / Stumble Guys energy: chunky bean-lanky fighters with
- * articulated limbs, readable sword arcs, fire-buff flames, fluid anims.
+ * Fall Guys / Stumble Guys energy: chunky bean-lanky fighters that
+ * hover/float (no foot-run gait) with readable sword arcs + fire buffs.
  */
 export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDrawOpts) {
   const {
@@ -127,11 +127,13 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
   const r = 16;
   const limbW = Math.max(5.4, r * 0.48);
   const facing = Math.cos(angle) >= 0 ? 1 : -1;
-  const run = Math.min(1.65, speed * 0.075);
-  const moving = anim === 'walk' || anim === 'attack' || run > 0.18;
+  // Float intensity from speed — soft hover, not a run cycle.
+  const float = Math.min(1.55, speed * 0.055);
+  const moving = anim === 'walk' || anim === 'attack' || float > 0.16;
   const attacking = anim === 'attack' || anim === 'hit';
-  const phase = time * (moving ? 8.6 + run * 5.8 : 2.5);
-  const breathe = anim === 'idle' || !moving ? Math.sin(time * 2.8) * 2.2 : 0;
+  const hoverPhase = time * (moving ? 5.2 + float * 2.4 : 2.6);
+  const driftPhase = time * (moving ? 3.4 + float * 1.2 : 1.6);
+  const breathe = Math.sin(time * 2.6) * (moving ? 1.1 : 2.2);
   const hitLean = attacking ? Math.sin(Math.min(1, hitFlash * 4 + 0.3) * Math.PI) * 12 * facing : 0;
   const death = Phaser.Math.Clamp(deathT, 0, 1);
   const fallRot = death * (facing >= 0 ? 1.2 : -1.2);
@@ -139,16 +141,19 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
 
   const cosR = Math.cos(fallRot);
   const sinR = Math.sin(fallRot);
+  // Lift the whole figure off the ground while hovering.
+  const hoverLift = moving ? 7 + float * 5 + Math.sin(hoverPhase) * (3.2 + float * 2.2) : breathe * 0.35;
+  const driftX = moving ? Math.sin(driftPhase * 0.85) * (1.6 + float * 1.4) : Math.sin(time * 1.2) * 0.6;
   const xf = (lx: number, ly: number): Pt => {
-    const dx = lx;
-    const dy = ly + fallDrop;
+    const dx = lx + driftX;
+    const dy = ly + fallDrop - hoverLift;
     return {
       x: x + dx * cosR - dy * sinR + hitLean * 0.15,
       y: y + dx * sinR + dy * cosR,
     };
   };
 
-  const torsoBob = moving ? Math.sin(phase * 2) * (2.6 + run * 1.6) : breathe;
+  const torsoBob = moving ? Math.sin(hoverPhase) * (2.8 + float * 1.8) : breathe;
   const hipLocal = { x: 0, y: r * 0.22 * sy + torsoBob };
   const shoulderLocal = { x: hitLean * 0.05, y: -r * 0.68 * sy + torsoBob - breathe * 0.35 };
   const headLocal = { x: hitLean * 0.08, y: -r * 1.48 * sy + torsoBob - breathe * 0.55 };
@@ -160,18 +165,20 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
   // Belly mass (bean silhouette between hip/shoulder)
   const belly = xf(hitLean * 0.03, (hipLocal.y + shoulderLocal.y) * 0.55);
 
-  const legSwing = moving ? Math.sin(phase) * (16 + run * 12) : Math.sin(time * 1.4) * 3.5;
-  const legLen = r * 1.78 * sy * (1 - death * 0.25);
+  // Dangling float legs — soft pendulum, no stride / foot plant.
+  const dangle = moving ? Math.sin(hoverPhase * 0.9) * (5 + float * 4) : Math.sin(time * 1.4) * 2.2;
+  const tuck = moving ? 0.88 : 1;
+  const legLen = r * 1.78 * sy * tuck * (1 - death * 0.25);
   const footLY = hipLocal.y + legLen;
   const footLTarget = {
-    x: -r * 0.55 * sx + legSwing * 0.58 + hitLean * 0.02,
-    y: footLY + Math.abs(legSwing) * 0.07,
+    x: -r * 0.42 * sx + dangle * 0.35 + hitLean * 0.02,
+    y: footLY + Math.abs(dangle) * 0.04 + (moving ? 2 + float * 1.5 : 0),
   };
   const footRTarget = {
-    x: r * 0.55 * sx - legSwing * 0.58 + hitLean * 0.02,
-    y: footLY + Math.abs(legSwing) * 0.07,
+    x: r * 0.42 * sx - dangle * 0.35 + hitLean * 0.02,
+    y: footLY + Math.abs(dangle) * 0.04 + (moving ? 2.4 + float * 1.2 : 0),
   };
-  const kneeBend = 11 + run * 9 + (moving ? Math.abs(Math.sin(phase)) * 7 : 5);
+  const kneeBend = 14 + float * 4 + (moving ? 6 : 3);
   const kneeL = joint(hipLocal, footLTarget, kneeBend, -1);
   const kneeR = joint(hipLocal, footRTarget, kneeBend, 1);
   const footL = xf(footLTarget.x, footLTarget.y);
@@ -179,22 +186,22 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
   const kL = xf(kneeL.x, kneeL.y);
   const kR = xf(kneeR.x, kneeR.y);
 
-  const armSwing = moving ? Math.sin(phase + Math.PI) * (18 + run * 13) : Math.sin(time * 1.7) * 4.5;
+  const armSwing = moving ? Math.sin(driftPhase + Math.PI * 0.5) * (6 + float * 5) : Math.sin(time * 1.7) * 4.5;
   const armLen = r * 1.62;
   const slashBoost = attacking ? 1.35 : 1;
   const backHandLocal = {
-    x: -facing * (r * 1.1 * sx) + armSwing * 0.12,
-    y: shoulderLocal.y + armLen * 0.74 + armSwing * 0.3,
+    x: -facing * (r * 1.1 * sx) + armSwing * 0.18,
+    y: shoulderLocal.y + armLen * 0.74 + armSwing * 0.22,
   };
   const swordHandLocal = {
-    x: facing * (r * 1.35 * sx + 3) - armSwing * 0.12 * slashBoost,
+    x: facing * (r * 1.35 * sx + 3) - armSwing * 0.1 * slashBoost,
     y:
       shoulderLocal.y +
       armLen * 0.38 -
-      armSwing * 0.42 * slashBoost -
+      armSwing * 0.28 * slashBoost -
       (attacking ? 10 : 0),
   };
-  const elbowBend = 10 + run * 5;
+  const elbowBend = 12 + float * 3;
   const elbowBack = joint(shoulderLocal, backHandLocal, elbowBend, -facing);
   const elbowSword = joint(shoulderLocal, swordHandLocal, elbowBend + 3, facing);
   const backHand = xf(backHandLocal.x, backHandLocal.y);
@@ -204,7 +211,7 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
 
   // Individual blade ≈ arm length — held from the sword hand only (never spans to foe).
   const bladeLen = armLen;
-  const slash = Math.sin(time * (moving ? 15 : 6.5) + (attacking ? 2.4 : 0)) * slashBoost;
+  const slash = Math.sin(time * (moving ? 12 : 6.5) + (attacking ? 2.4 : 0)) * slashBoost;
   const tipLocal = {
     x: swordHandLocal.x + facing * (bladeLen * 0.9 + slash * 4),
     y: swordHandLocal.y - bladeLen * 0.42 + slash * 2.5 + (attacking ? -8 : 0),
@@ -215,9 +222,15 @@ export function drawLankyFighter(g: Phaser.GameObjects.Graphics, opts: FighterDr
     opts.outSwordTip.y = tip.y;
   }
 
-  // Soft contact shadow
-  g.fillStyle(0x000000, 0.3 * (1 - death * 0.5));
-  g.fillEllipse(x + hitLean * 0.2, y + r * 1.78 - death * 4, r * 1.85 * sx, r * 0.48);
+  // Soft hover shadow — shrinks/fades as they lift (not foot-plant dust).
+  const shadowScale = moving ? 0.72 - float * 0.08 : 1;
+  g.fillStyle(0x000000, (moving ? 0.18 : 0.3) * (1 - death * 0.5));
+  g.fillEllipse(
+    x + hitLean * 0.2 + driftX * 0.3,
+    y + r * 1.78 - death * 4,
+    r * 1.85 * sx * shadowScale,
+    r * 0.48 * shadowScale
+  );
 
   const backIsLeft = facing > 0;
   if (backIsLeft) {

@@ -131,6 +131,8 @@ export class MatchController {
 
     this.engine.init(simPlayers, this.seed + this.roundIndex * 17, duration);
     this.listeners.onRoundStart?.(this.gameId, this.roundIndex);
+    // Arena visible during countdown (frozen positions — no ticks yet).
+    this.listeners.onState?.(this.engine.getSnapshot(0, 'countdown'));
 
     for (let n = 3; n >= 1; n--) {
       this.listeners.onCountdown?.(n);

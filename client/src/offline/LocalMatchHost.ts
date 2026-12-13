@@ -43,6 +43,8 @@ export class LocalMatchHost {
   private handlers: NetHandlers = {};
   private phase: string = 'lobby';
   private seed = Date.now() % 1_000_000;
+  /** Held keyboard codes — polled every sim step for continuous offline move. */
+  private heldKeys: Set<string> | null = null;
   lobbyCode = 'LOCAL1';
 
   configure(opts: {
@@ -117,6 +119,11 @@ export class LocalMatchHost {
     this.engine.setInput(playerId, input);
   }
 
+  /** Bind the live held-key Set (mutated by keydown/keyup). Cleared on unmount. */
+  setHeldKeys(keys: Set<string> | null) {
+    this.heldKeys = keys;
+  }
+
   start() {
     void this.beginRound();
   }
@@ -164,6 +171,8 @@ export class LocalMatchHost {
     this.engine.init(simPlayers, this.seed + this.roundIndex * 17, Math.min(duration, 90));
     this.handlers.onRoundStart?.(this.gameId, this.roundIndex);
     this.handlers.onMatchStart?.({ mode: this.mode, gameId: this.gameId });
+    // Show arena during countdown (no sim ticks yet — positions frozen).
+    this.handlers.onState?.(this.engine.getSnapshot(0, 'countdown'));
 
     for (let n = 3; n >= 1; n--) {
       this.handlers.onCountdown?.(n);
@@ -175,6 +184,13 @@ export class LocalMatchHost {
   }
 
   private step() {
+    // Poll held keys every tick — continuous move while direction keys stay down.
+    if (this.heldKeys && this.phase === 'playing') {
+      const inputs = readOfflineInputs(this.heldKeys);
+      for (const [pid, input] of Object.entries(inputs)) {
+        this.engine.setInput(pid, input);
+      }
+    }
     const dt = TICK_MS / 1000;
     this.tick += 1;
     this.engine.update(dt);
