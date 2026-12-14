@@ -2,16 +2,20 @@ import { PRISON_ESCAPE_DURATION_SEC } from '../constants';
 import {
   PE_BEAM_HALF_WIDTH,
   PE_BEAM_LENGTH,
+  PE_BODY_RADIUS,
   PE_CAPTURE_TIME_SEC,
   PE_GUARD_COLORS,
   PE_GUARD_SPEED,
   PE_INTERACT_RADIUS,
+  PE_PICKUP_RADIUS,
   PE_PRISONER_COLORS,
   PE_PRISONER_SPEED,
+  PE_VAULT_INSERT_RADIUS,
   PE_VAULT_PAD,
   buildPrisonLayout,
   canMoveTo,
   peExitPads,
+  peKeyHandOffset,
   peKeySpawnSets,
   peObjectiveText,
   peSpawns,
@@ -38,7 +42,7 @@ type PeEvent =
 /**
  * PRISON ESCAPE — asymmetric team chase.
  * Prisoners collect 3 keys → insert at vault → reach EXIT.
- * Guards scan with forward beams (2s continuous capture).
+ * Guards scan with forward beams (1.5s continuous capture).
  */
 export class PrisonEscapeEngine implements GameEngine {
   readonly gameId = 'prison_escape' as const;
@@ -137,48 +141,16 @@ export class PrisonEscapeEngine implements GameEngine {
 
     for (const p of this.players) {
       if (!p.alive) continue;
-      let dx = 0;
-      let dy = 0;
-      // Continuous held-key movement (input polled every tick — not impulse)
-      if (p.input.left) dx -= 1;
-      if (p.input.right) dx += 1;
-      if (p.input.up) dy -= 1;
-      if (p.input.down) dy += 1;
-      const speed = p.role === 'guard' ? PE_GUARD_SPEED : PE_PRISONER_SPEED;
-      if (dx || dy) {
-        const len = Math.hypot(dx, dy) || 1;
-        const step = speed * dt;
-        const mx = (dx / len) * step;
-        const my = (dy / len) * step;
-        // Axis slide + micro-nudge so props don't pin players in corners
-        if (canMoveTo(this.grid, p.x + mx, p.y)) {
-          p.x += mx;
-        } else if (canMoveTo(this.grid, p.x + mx, p.y - 6)) {
-          p.x += mx;
-          p.y -= 6 * Math.min(1, step / 8);
-        } else if (canMoveTo(this.grid, p.x + mx, p.y + 6)) {
-          p.x += mx;
-          p.y += 6 * Math.min(1, step / 8);
-        }
-        if (canMoveTo(this.grid, p.x, p.y + my)) {
-          p.y += my;
-        } else if (canMoveTo(this.grid, p.x - 6, p.y + my)) {
-          p.y += my;
-          p.x -= 6 * Math.min(1, step / 8);
-        } else if (canMoveTo(this.grid, p.x + 6, p.y + my)) {
-          p.y += my;
-          p.x += 6 * Math.min(1, step / 8);
-        }
-        p.vx = (dx / len) * speed;
-        p.vy = (dy / len) * speed;
-        p.angle = Math.atan2(dy, dx);
-      } else {
-        p.vx = 0;
-        p.vy = 0;
-      }
+      this.movePlayer(p, dt);
     }
 
-    // Interact: key pickup / vault insert (prisoners only)
+    // Walk-over auto pickup + auto vault insert (smooth chase — no interact spam)
+    for (const p of this.players) {
+      if (!p.alive || p.role !== 'prisoner') continue;
+      this.autoKeyActions(p.id);
+    }
+
+    // Interact still works as vault-insert fallback
     for (const id of this.pendingInteract) {
       this.tryInteract(id);
     }
@@ -190,6 +162,115 @@ export class PrisonEscapeEngine implements GameEngine {
     if (this.timeLeft <= 0 && !this.finished) {
       this.winnerTeam = 'guards';
       this.finish();
+    }
+  }
+
+  /** Continuous held-key move with substeps + soft corner slide (less sticky). */
+  private movePlayer(p: SimPlayer, dt: number) {
+    let dx = 0;
+    let dy = 0;
+    if (p.input.left) dx -= 1;
+    if (p.input.right) dx += 1;
+    if (p.input.up) dy -= 1;
+    if (p.input.down) dy += 1;
+    const speed = p.role === 'guard' ? PE_GUARD_SPEED : PE_PRISONER_SPEED;
+    if (!(dx || dy)) {
+      p.vx = 0;
+      p.vy = 0;
+      return;
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    const mx = (dx / len) * speed * dt;
+    const my = (dy / len) * speed * dt;
+    const steps = Math.max(1, Math.ceil(Math.hypot(mx, my) / 5));
+    const sx = mx / steps;
+    const sy = my / steps;
+    for (let i = 0; i < steps; i++) {
+      this.trySlideStep(p, sx, sy);
+    }
+    p.vx = (dx / len) * speed;
+    p.vy = (dy / len) * speed;
+    p.angle = Math.atan2(dy, dx);
+  }
+
+  private trySlideStep(p: SimPlayer, mx: number, my: number) {
+    const r = PE_BODY_RADIUS;
+    if (canMoveTo(this.grid, p.x + mx, p.y + my, r)) {
+      p.x += mx;
+      p.y += my;
+      return;
+    }
+    // Axis-independent slide first (keeps hold-keys always advancing along free axis)
+    if (mx !== 0 && canMoveTo(this.grid, p.x + mx, p.y, r)) {
+      p.x += mx;
+    } else if (mx !== 0) {
+      for (const nudge of [-10, 10, -16, 16]) {
+        if (canMoveTo(this.grid, p.x + mx, p.y + nudge * 0.4, r * 0.9)) {
+          p.x += mx;
+          p.y += nudge * 0.28;
+          break;
+        }
+      }
+    }
+    if (my !== 0 && canMoveTo(this.grid, p.x, p.y + my, r)) {
+      p.y += my;
+    } else if (my !== 0) {
+      for (const nudge of [-10, 10, -16, 16]) {
+        if (canMoveTo(this.grid, p.x + nudge * 0.4, p.y + my, r * 0.9)) {
+          p.y += my;
+          p.x += nudge * 0.28;
+          break;
+        }
+      }
+    }
+  }
+
+  /** Auto walk-over pickup; auto-insert when close to vault while carrying. */
+  private autoKeyActions(playerId: string) {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.role !== 'prisoner' || !p.alive) return;
+
+    const carrying = this.keys.find((k) => k.state === 'carried' && k.carrierId === p.id);
+    if (carrying) {
+      const dist = Math.hypot(p.x - this.vault.x, p.y - this.vault.y);
+      if (dist <= PE_VAULT_INSERT_RADIUS) {
+        this.insertKey(p, carrying);
+      }
+      return;
+    }
+
+    let best: PrisonEscapeKey | null = null;
+    let bestDist = PE_PICKUP_RADIUS;
+    for (const key of this.keys) {
+      if (key.state !== 'ground') continue;
+      const d = Math.hypot(p.x - key.x, p.y - key.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = key;
+      }
+    }
+    if (best && best.state === 'ground') {
+      best.state = 'carried';
+      best.carrierId = p.id;
+      this.events.push({ type: 'key_pickup', playerId: p.id, keyId: best.id });
+      p.score += 1;
+    }
+  }
+
+  private insertKey(p: SimPlayer, carrying: PrisonEscapeKey) {
+    carrying.state = 'inserted';
+    carrying.carrierId = undefined;
+    this.vault.inserted = this.keys.filter((k) => k.state === 'inserted').length;
+    this.events.push({
+      type: 'key_insert',
+      playerId: p.id,
+      keyId: carrying.id,
+      inserted: this.vault.inserted,
+    });
+    p.score += 3;
+    if (this.vault.inserted >= 3 && !this.vault.unlocked) {
+      this.vault.unlocked = true;
+      this.events.push({ type: 'vault_unlock' });
     }
   }
 
@@ -217,53 +298,17 @@ export class PrisonEscapeEngine implements GameEngine {
     ];
   }
 
+  /** Manual interact: vault insert only (pickup is walk-over). */
   private tryInteract(playerId: string) {
     const p = this.players.find((x) => x.id === playerId);
     if (!p || p.role !== 'prisoner' || !p.alive) return;
 
     const carrying = this.keys.find((k) => k.state === 'carried' && k.carrierId === p.id);
+    if (!carrying) return;
 
-    // Insert at vault if carrying
-    if (carrying) {
-      const dist = Math.hypot(p.x - this.vault.x, p.y - this.vault.y);
-      if (dist <= PE_INTERACT_RADIUS * 1.35) {
-        carrying.state = 'inserted';
-        carrying.carrierId = undefined;
-        this.vault.inserted = this.keys.filter((k) => k.state === 'inserted').length;
-        this.events.push({
-          type: 'key_insert',
-          playerId: p.id,
-          keyId: carrying.id,
-          inserted: this.vault.inserted,
-        });
-        p.score += 3;
-        if (this.vault.inserted >= 3 && !this.vault.unlocked) {
-          this.vault.unlocked = true;
-          this.events.push({ type: 'vault_unlock' });
-        }
-        return;
-      }
-    }
-
-    // Pickup nearest ground key (one at a time)
-    if (carrying) return;
-    let best: PrisonEscapeKey | null = null;
-    let bestDist = PE_INTERACT_RADIUS;
-    for (const key of this.keys) {
-      if (key.state !== 'ground') continue;
-      const d = Math.hypot(p.x - key.x, p.y - key.y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = key;
-      }
-    }
-    if (best) {
-      // Authority: refuse if somehow already claimed this frame
-      if (best.state !== 'ground') return;
-      best.state = 'carried';
-      best.carrierId = p.id;
-      this.events.push({ type: 'key_pickup', playerId: p.id, keyId: best.id });
-      p.score += 1;
+    const dist = Math.hypot(p.x - this.vault.x, p.y - this.vault.y);
+    if (dist <= PE_INTERACT_RADIUS * 1.4) {
+      this.insertKey(p, carrying);
     }
   }
 
@@ -419,13 +464,14 @@ export class PrisonEscapeEngine implements GameEngine {
   }
 
   getSnapshot(tick: number, phase: RoomPhase): GameStateSnapshot {
-    // Sync carried key positions to carrier
+    // Sync carried key to carrier hand (render also attaches to stick arm)
     for (const key of this.keys) {
       if (key.state === 'carried' && key.carrierId) {
         const carrier = this.players.find((p) => p.id === key.carrierId);
         if (carrier) {
-          key.x = carrier.x + 10;
-          key.y = carrier.y - 20;
+          const hand = peKeyHandOffset(carrier.angle ?? 0);
+          key.x = carrier.x + hand.x;
+          key.y = carrier.y + hand.y;
         }
       }
     }

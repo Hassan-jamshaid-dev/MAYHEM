@@ -20,7 +20,13 @@ export const COINS_PARTICIPATION = 5;
 
 export const PLAYER_COLORS = ['#0095FF', '#FFD200', '#FF3B3B', '#2ED33C'] as const;
 
-export const GAME_IDS: GameId[] = ['hex_fall', 'bumper_brawl', 'prison_escape', 'body_swap'];
+export const GAME_IDS: GameId[] = [
+  'hex_fall',
+  'bumper_brawl',
+  'prison_escape',
+  'body_swap',
+  'king_of_the_hill',
+];
 
 export const GAME_META: Record<
   GameId,
@@ -48,6 +54,12 @@ export const GAME_META: Record<
     name: 'BODY SWAP',
     shortName: 'Body Swap',
     description: 'Lanky sword duels, tick damage, swaps! Paint shuffles 3× — trust no one!',
+    color: '#FFD200',
+  },
+  king_of_the_hill: {
+    name: 'KING OF THE HILL',
+    shortName: 'King of the Hill',
+    description: 'Hold the crown pedestal, bump rivals off the sky arena — highest score wins!',
     color: '#FFD200',
   },
 };
@@ -98,3 +110,4 @@ export const BODY_SWAP_BUBBLE_SPAWN_INITIAL_DELAY_SEC = 4;
 
 export const HEX_FALL_DURATION_SEC = 90;
 export const BUMPER_DURATION_SEC = 90;
+export const KOTH_DURATION_SEC = 120;

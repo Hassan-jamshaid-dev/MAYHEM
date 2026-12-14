@@ -319,4 +319,21 @@ export const Sfx = {
     tone(180, 0.08, 'square', 0.035, 90);
     setTimeout(() => tone(120, 0.1, 'square', 0.03), 70);
   },
+
+  /** King of the Hill */
+  kothBump: () => {
+    tone(140, 0.06, 'sawtooth', 0.045, 70);
+    noiseBurst(0.04, 0.028, 350);
+  },
+  kothDash: () => {
+    tone(280, 0.05, 'triangle', 0.03, 400);
+    noiseBurst(0.04, 0.022, 600);
+  },
+  kothFall: () => {
+    tone(220, 0.1, 'triangle', 0.035, 80);
+    setTimeout(() => noiseBurst(0.08, 0.03, 180), 35);
+  },
+  kothScore: () => {
+    tone(520, 0.03, 'sine', 0.018, 900);
+  },
 };

@@ -11,6 +11,8 @@ export default function GameArt({ gameId }: { gameId: GameId }) {
       return <HexFallArt />;
     case 'bumper_brawl':
       return <BumperArt />;
+    case 'king_of_the_hill':
+      return <KingOfTheHillArt />;
     default:
       return null;
   }
@@ -243,6 +245,58 @@ function BumperCar({ x, y, color }: { x: number; y: number; color: string }) {
   );
 }
 
+function KingOfTheHillArt() {
+  return (
+    <svg viewBox="0 0 220 120" width="100%" height="100%" aria-hidden className="overflow-visible">
+      <defs>
+        <linearGradient id="kothSky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#7AD4FF" />
+          <stop offset="100%" stopColor="#4AA8E8" />
+        </linearGradient>
+        <linearGradient id="kothStone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#A8A4B4" />
+          <stop offset="100%" stopColor="#6A6578" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="10" width="204" height="100" rx="14" fill="url(#kothSky)" stroke="#111" strokeWidth="3.5" />
+      {/* clouds */}
+      <ellipse cx="40" cy="88" rx="36" ry="12" fill="#fff" opacity="0.85" />
+      <ellipse cx="180" cy="92" rx="40" ry="14" fill="#fff" opacity="0.8" />
+      {/* distant island */}
+      <ellipse cx="178" cy="38" rx="22" ry="7" fill="#7A7688" />
+      <rect x="170" y="22" width="12" height="16" rx="2" fill="#8A8696" stroke="#111" strokeWidth="1" />
+      <ellipse cx="168" cy="34" rx="6" ry="4" fill="#4A8A3A" />
+      {/* octagon arena */}
+      <polygon
+        points="110,28 148,42 148,72 110,86 72,72 72,42"
+        fill="url(#kothStone)"
+        stroke="#111"
+        strokeWidth="2.5"
+      />
+      <polygon
+        points="110,34 140,46 140,68 110,80 80,68 80,46"
+        fill="#9A96A6"
+        opacity="0.7"
+      />
+      {/* hill + crown */}
+      <circle cx="110" cy="57" r="16" fill="#6A6578" stroke="#111" strokeWidth="1.8" />
+      <circle cx="110" cy="55" r="12" fill="#FFD200" opacity="0.35" />
+      <circle cx="110" cy="55" r="9" fill="none" stroke="#FFD200" strokeWidth="2.5" />
+      <path d="M102 58 L104 50 L107 55 L110 46 L113 55 L116 50 L118 58 Z" fill="#FFD200" stroke="#111" strokeWidth="1.2" />
+      <rect x="102" y="57" width="16" height="3.5" rx="1" fill="#FFD200" stroke="#111" strokeWidth="1" />
+      {/* banners */}
+      <path d="M110 28 L110 22 L104 34 L110 30 L116 34 Z" fill="#FF3B3B" stroke="#111" strokeWidth="1" />
+      {/* sticks */}
+      <Stick x={88} y={48} color="#FF3B3B" scale={0.55} pose="run" />
+      <Stick x={128} y={52} color="#0095FF" scale={0.55} pose="jump" />
+      <Stick x={110} y={42} color="#FFD200" scale={0.5} pose="idle" />
+      {/* torch glow */}
+      <circle cx="78" cy="40" r="5" fill="#FF8C00" opacity="0.55" />
+      <circle cx="142" cy="40" r="5" fill="#FF8C00" opacity="0.55" />
+    </svg>
+  );
+}
+
 export const GAME_CARD_COLORS: Record<
   GameId,
   { bg: string; bgDeep: string; accent: string; title: string }
@@ -251,6 +305,7 @@ export const GAME_CARD_COLORS: Record<
   body_swap: { bg: '#A855F7', bgDeep: '#7C1FD4', accent: '#FF8C00', title: 'Body Swap' },
   hex_fall: { bg: '#5EC8FF', bgDeep: '#3A7AD9', accent: '#FFD200', title: 'Hex Fall' },
   bumper_brawl: { bg: '#00B4E6', bgDeep: '#0088b0', accent: '#FF8C00', title: 'Bumper Brawl' },
+  king_of_the_hill: { bg: '#6EC8FF', bgDeep: '#3A7AD9', accent: '#FFD200', title: 'King of the Hill' },
 };
 
 /** Mockup display order for Choose Game(s). */
@@ -259,4 +314,5 @@ export const GAME_DISPLAY_ORDER: GameId[] = [
   'body_swap',
   'hex_fall',
   'bumper_brawl',
+  'king_of_the_hill',
 ];

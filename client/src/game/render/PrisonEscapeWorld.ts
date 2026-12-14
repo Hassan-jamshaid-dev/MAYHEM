@@ -8,6 +8,7 @@ import {
   PE_WALL,
   PE_ZONE_GUARD,
   PE_ZONE_PRISONER,
+  peKeyHandOffset,
 } from '@mayhem/shared';
 
 type Vec = { x: number; y: number };
@@ -235,11 +236,11 @@ export class PrisonEscapeWorld {
       fx.fillCircle(ox + ring.x, oy + ring.y, rad * 0.45);
     }
 
+    // Ground keys only — carried keys are drawn in the prisoner's hand
     for (const key of ctx.keys) {
-      if (key.state === 'inserted') continue;
-      const bob = key.state === 'carried' ? 0 : Math.sin(ctx.time * 4.2 + key.x * 0.02) * 3.5;
-      const lift = key.state === 'carried' ? -22 : 0;
-      this.drawKey(g, fx, ox + key.x, oy + key.y + bob + lift, ctx.time, key.state === 'carried');
+      if (key.state !== 'ground') continue;
+      const bob = Math.sin(ctx.time * 4.2 + key.x * 0.02) * 3.5;
+      this.drawKey(g, fx, ox + key.x, oy + key.y + bob, ctx.time, false);
     }
 
     for (const cap of ctx.captures) {
@@ -256,6 +257,7 @@ export class PrisonEscapeWorld {
       this.drawMotionLines(fx, ip, ox, oy);
       ctx.drawTrails(ip, ox, oy);
       const isGuard = ip.role === 'guard';
+      const carrying = !isGuard && ctx.keys.some((k) => k.state === 'carried' && k.carrierId === ip.id);
       this.drawStick(
         g,
         x,
@@ -266,7 +268,8 @@ export class PrisonEscapeWorld {
         ip.squash,
         ip.hitFlash,
         isGuard,
-        ip.angle ?? 0
+        ip.angle ?? 0,
+        carrying
       );
       ctx.ensureLabel(ip.id, ip.displayName, x, y - 38);
       active.add(ip.id);
@@ -738,7 +741,8 @@ export class PrisonEscapeWorld {
     squash = 1,
     flash = 0,
     isGuard = false,
-    angle = 0
+    angle = 0,
+    carryingKey = false
   ) {
     const sy = squash;
     const sx = 2 - squash;
@@ -761,10 +765,11 @@ export class PrisonEscapeWorld {
     const armSwing = (1.15 - squash) * r * 0.4;
     // back arm
     drawLimb(x, y - r * 0.08 * sy, x - r * 0.9 * sx, y + r * 0.3 * sy - armSwing);
-    // forward arm (guards hold flashlight)
-    const fxArm = x + Math.cos(angle) * r * 1.05;
-    const fyArm = y + Math.sin(angle) * r * 0.55 + r * 0.15;
-    if (isGuard) {
+    // forward arm — guards: flashlight; prisoners with key: reach toward facing
+    const hand = peKeyHandOffset(angle);
+    const fxArm = x + hand.x * (r / 13);
+    const fyArm = y + hand.y * (r / 13) + r * 0.08;
+    if (isGuard || carryingKey) {
       drawLimb(x, y - r * 0.08 * sy, fxArm, fyArm);
     } else {
       drawLimb(x, y - r * 0.08 * sy, x + r * 0.9 * sx, y + r * 0.3 * sy + armSwing);
@@ -797,6 +802,9 @@ export class PrisonEscapeWorld {
       g.fillCircle(fxArm + 11, fyArm, 3);
       g.lineStyle(1.2, 0x111111, 0.8);
       g.strokeRoundedRect(fxArm - 3, fyArm - 3, 14, 6, 2);
+    } else if (carryingKey) {
+      // Gold key held in forward hand
+      this.drawHeldKey(g, fxArm, fyArm, angle);
     }
 
     if (highlight) {
@@ -805,5 +813,40 @@ export class PrisonEscapeWorld {
       g.lineStyle(2, 0xffe86a, 0.4);
       g.strokeCircle(x, y - r * 0.2, r * 1.95);
     }
+  }
+
+  /** Compact key silhouette gripped in the prisoner's forward hand. */
+  private drawHeldKey(
+    g: Phaser.GameObjects.Graphics,
+    hx: number,
+    hy: number,
+    angle: number
+  ) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    // Key lies along facing, ring near palm
+    const kx = hx + c * 2;
+    const ky = hy + s * 1.2;
+    g.fillStyle(0xffd200, 0.35);
+    g.fillCircle(kx, ky, 11);
+    g.fillStyle(0xffd200, 1);
+    g.fillCircle(kx - c * 3, ky - s * 3, 5.5);
+    g.fillStyle(0x111111, 1);
+    g.fillCircle(kx - c * 3, ky - s * 3, 2.2);
+    g.fillStyle(0xffd200, 1);
+    // Shaft + teeth along facing
+    const tipX = kx + c * 12;
+    const tipY = ky + s * 12;
+    g.lineStyle(4.2, 0x111111, 1);
+    g.lineBetween(kx, ky, tipX, tipY);
+    g.lineStyle(3.2, 0xffd200, 1);
+    g.lineBetween(kx, ky, tipX, tipY);
+    const px = -s;
+    const py = c;
+    g.fillStyle(0xffd200, 1);
+    g.fillRect(tipX - 2 + px * 2, tipY - 2 + py * 2, 4, 5);
+    g.fillRect(tipX - 2 + px * 5, tipY - 2 + py * 5, 4, 6);
+    g.lineStyle(1.5, 0xffffff, 0.35);
+    g.strokeCircle(kx - c * 4 - px, ky - s * 4 - py, 2);
   }
 }

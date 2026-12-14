@@ -3,6 +3,7 @@ import {
   PRISON_ESCAPE_DURATION_SEC,
   HEX_FALL_DURATION_SEC,
   BODY_SWAP_DURATION_SEC,
+  KOTH_DURATION_SEC,
   QUICK_MATCH_DURATION_SEC,
   TICK_MS,
   coinsForPlace,
@@ -252,6 +253,9 @@ function matchDurationSec(gameId: GameId, mode: MatchMode): number {
   }
   if (gameId === 'body_swap') {
     return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : BODY_SWAP_DURATION_SEC;
+  }
+  if (gameId === 'king_of_the_hill') {
+    return KOTH_DURATION_SEC;
   }
   return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : 90;
 }

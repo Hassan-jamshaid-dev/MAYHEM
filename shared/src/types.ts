@@ -1,4 +1,9 @@
-export type GameId = 'hex_fall' | 'bumper_brawl' | 'prison_escape' | 'body_swap';
+export type GameId =
+  | 'hex_fall'
+  | 'bumper_brawl'
+  | 'prison_escape'
+  | 'body_swap'
+  | 'king_of_the_hill';
 
 export type MatchMode = 'quick' | 'tournament';
 

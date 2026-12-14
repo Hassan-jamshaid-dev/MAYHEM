@@ -13,6 +13,7 @@ import { Sfx } from '../sfx';
 import { BodySwapWorld } from '../render/BodySwapWorld';
 import { PrisonEscapeWorld } from '../render/PrisonEscapeWorld';
 import { BumperWorld } from '../render/BumperWorld';
+import { KingOfTheHillWorld } from '../render/KingOfTheHillWorld';
 
 type Vec = { x: number; y: number };
 
@@ -82,9 +83,12 @@ export class MayhemGameScene extends Phaser.Scene {
   private bodySwapWorld = new BodySwapWorld();
   private bumperWorld = new BumperWorld();
   private prisonEscapeWorld = new PrisonEscapeWorld();
+  private kothWorld = new KingOfTheHillWorld();
   private swapPaired = new Set<string>();
   private lastImpactTick = -1;
   private lastPeEventTick = -1;
+  private lastKothFallTick = -1;
+  private lastKothScoreTick = -1;
 
   constructor() {
     super('MayhemGame');
@@ -141,8 +145,11 @@ export class MayhemGameScene extends Phaser.Scene {
       this.bodySwapWorld.reset();
       this.bumperWorld.reset();
       this.prisonEscapeWorld.reset();
+      this.kothWorld.reset();
       this.lastImpactTick = -1;
       this.lastPeEventTick = -1;
+      this.lastKothFallTick = -1;
+      this.lastKothScoreTick = -1;
       this.rebuildDecor();
       this.cameras.main.setBackgroundColor(this.skyFor(state.gameId));
     }
@@ -222,12 +229,24 @@ export class MayhemGameScene extends Phaser.Scene {
         if (dist > 2) {
           ip.squash = Math.min(1.18, 0.92 + dist * 0.004);
         }
-        // bumper impact juice (authoritative impacts also handled below)
+        // bumper / koth impact juice (authoritative impacts also handled below)
         if (ip.alive && p.alive && dist > 36 && state.gameId === 'bumper_brawl') {
           ip.hitFlash = 0.22;
           this.shake = Math.max(this.shake, 0.12);
           this.burst(p.x, p.y, Phaser.Display.Color.HexStringToColor(p.color).color, 8);
           Sfx.bumperHit();
+        }
+        if (
+          ip.alive &&
+          p.alive &&
+          dist > 28 &&
+          state.gameId === 'king_of_the_hill' &&
+          p.role !== 'respawning'
+        ) {
+          ip.hitFlash = 0.18;
+          this.shake = Math.max(this.shake, 0.1);
+          this.burst(p.x, p.y, Phaser.Display.Color.HexStringToColor(p.color).color, 6);
+          Sfx.kothBump();
         }
 
         // Body Swap: detect authoritative teleport (cooldown jump + large move)
@@ -485,6 +504,38 @@ export class MayhemGameScene extends Phaser.Scene {
         }
       }
     }
+
+    if (state.gameId === 'king_of_the_hill') {
+      const falls =
+        (state.entities.falls as Array<{ id: string; x: number; y: number; color: string }>) ||
+        [];
+      if (falls.length && state.tick !== this.lastKothFallTick) {
+        this.lastKothFallTick = state.tick;
+        for (const f of falls) {
+          this.kothWorld.onFall(f.x, f.y, f.color);
+          this.burst(f.x, f.y, 0xffffff, 10);
+          this.shake = Math.max(this.shake, 0.12);
+          Sfx.kothFall();
+        }
+      }
+      const impacts =
+        (state.entities.impacts as Array<{ x: number; y: number; power: number; kind?: string }>) ||
+        [];
+      if (impacts.length && state.tick !== this.lastImpactTick) {
+        this.lastImpactTick = state.tick;
+        for (const hit of impacts) {
+          if (hit.kind === 'fall') continue;
+          this.shake = Math.max(this.shake, Math.min(0.14, 0.06 + (hit.power || 0) * 0.05));
+          Sfx.kothBump();
+        }
+      }
+      // occasional score chime while anyone holds the hill
+      const onHill = (state.entities.onHill as string[]) || [];
+      if (onHill.length && state.tick % 20 === 0 && state.tick !== this.lastKothScoreTick) {
+        this.lastKothScoreTick = state.tick;
+        Sfx.kothScore();
+      }
+    }
   }
 
   update(_t: number, dtMs: number) {
@@ -500,6 +551,7 @@ export class MayhemGameScene extends Phaser.Scene {
     // interpolate players — Body Swap / Prison Escape snappy follow cuts lag feel
     const isBodySwap = this.state?.gameId === 'body_swap';
     const isPrison = this.state?.gameId === 'prison_escape';
+    const isKoth = this.state?.gameId === 'king_of_the_hill';
     for (const ip of this.players.values()) {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
       const localBoost =
@@ -508,18 +560,27 @@ export class MayhemGameScene extends Phaser.Scene {
           : isBodySwap
             ? 30
             : isPrison && this.localIds.has(ip.id)
-              ? 38
+              ? 58
               : isPrison
-                ? 28
-                : 14;
-      ip.render.x += (ip.target.x - ip.render.x) * Math.min(1, k * localBoost);
-      ip.render.y += (ip.target.y - ip.render.y) * Math.min(1, k * localBoost);
+                ? 40
+                : isKoth
+                  ? 22
+                  : 14;
+      // Prison Escape: near-snap local + soft remote for chase readability
+      const follow = Math.min(
+        1,
+        isPrison
+          ? Math.max(k * localBoost, dt * (this.localIds.has(ip.id) ? 32 : 22))
+          : k * localBoost
+      );
+      ip.render.x += (ip.target.x - ip.render.x) * follow;
+      ip.render.y += (ip.target.y - ip.render.y) * follow;
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
       ip.squash += (1 - ip.squash) * Math.min(1, dt * 8);
       if (ip.hitFlash > 0) ip.hitFlash = Math.max(0, ip.hitFlash - dt);
       if (ip.alive) {
         ip.trail.push({ x: ip.render.x, y: ip.render.y });
-        const maxTrail = isBodySwap ? 4 : isPrison ? 6 : 8;
+        const maxTrail = isBodySwap ? 4 : isPrison ? 6 : isKoth ? 7 : 8;
         if (ip.trail.length > maxTrail) ip.trail.shift();
       }
     }
@@ -543,7 +604,9 @@ export class MayhemGameScene extends Phaser.Scene {
       this.shake = Math.max(0, this.shake - dt * 1.6);
       // Body Swap: overview camera stays locked on full arena — minimal shake only
       const amp =
-        this.state?.gameId === 'body_swap' || this.state?.gameId === 'bumper_brawl'
+        this.state?.gameId === 'body_swap' ||
+        this.state?.gameId === 'bumper_brawl' ||
+        this.state?.gameId === 'king_of_the_hill'
           ? 4
           : this.state?.gameId === 'prison_escape'
             ? 8
@@ -576,6 +639,9 @@ export class MayhemGameScene extends Phaser.Scene {
       case 'body_swap':
         this.drawBodySwap(cx, cy);
         break;
+      case 'king_of_the_hill':
+        this.drawKingOfTheHill(cx, cy);
+        break;
     }
 
     this.drawParticles(cx, cy);
@@ -596,6 +662,8 @@ export class MayhemGameScene extends Phaser.Scene {
         return '#1A1528';
       case 'body_swap':
         return '#4A9EF5';
+      case 'king_of_the_hill':
+        return '#6EC8FF';
       default:
         return '#5EC8FF';
     }
@@ -607,11 +675,12 @@ export class MayhemGameScene extends Phaser.Scene {
       HexFallWorld.drawSky(g, w, h, this.timeAcc);
       return;
     }
-    // Body Swap / Prison Escape / Bumper draw their own backdrops.
+    // Body Swap / Prison Escape / Bumper / KOTH draw their own backdrops.
     if (
       this.state!.gameId === 'body_swap' ||
       this.state!.gameId === 'prison_escape' ||
-      this.state!.gameId === 'bumper_brawl'
+      this.state!.gameId === 'bumper_brawl' ||
+      this.state!.gameId === 'king_of_the_hill'
     ) {
       return;
     }
@@ -653,7 +722,11 @@ export class MayhemGameScene extends Phaser.Scene {
 
   private worldOrigin(cx: number, cy: number) {
     if (!this.state) return { ox: cx, oy: cy };
-    if (this.state.gameId === 'hex_fall' || this.state.gameId === 'bumper_brawl') {
+    if (
+      this.state.gameId === 'hex_fall' ||
+      this.state.gameId === 'bumper_brawl' ||
+      this.state.gameId === 'king_of_the_hill'
+    ) {
       return { ox: cx, oy: cy };
     }
     if (this.state.gameId === 'prison_escape') {
@@ -751,7 +824,8 @@ export class MayhemGameScene extends Phaser.Scene {
       this.state?.gameId === 'body_swap' ||
       this.state?.gameId === 'hex_fall' ||
       this.state?.gameId === 'prison_escape' ||
-      this.state?.gameId === 'bumper_brawl';
+      this.state?.gameId === 'bumper_brawl' ||
+      this.state?.gameId === 'king_of_the_hill';
     let t = this.labels.get(id);
     if (!t) {
       t = this.add
@@ -964,6 +1038,48 @@ export class MayhemGameScene extends Phaser.Scene {
       ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
       hideUnusedLabels: (active) => this.hideUnusedLabels(active),
       drawTrails: (ip, ox, oy) => this.drawTrails(ip, ox, oy),
+    });
+  }
+
+  private drawKingOfTheHill(cx: number, cy: number) {
+    const arenaRadius = (this.state!.entities.arenaRadius as number) || 268;
+    const hillRadius = (this.state!.entities.hillRadius as number) || 58;
+    const playerRadius = (this.state!.entities.playerRadius as number) || 16;
+    const onHillList = (this.state!.entities.onHill as string[]) || [];
+    const impacts =
+      (this.state!.entities.impacts as Array<{
+        x: number;
+        y: number;
+        power: number;
+        kind?: string;
+      }>) || [];
+    const spawnPads =
+      (this.state!.entities.spawnPads as Array<{ x: number; y: number }>) || [];
+    const dt = Math.min(0.05, this.game.loop.delta / 1000);
+
+    this.kothWorld.draw({
+      graphics: this.graphics,
+      fx: this.fx,
+      bg: this.bg,
+      time: this.timeAcc,
+      dt,
+      width: this.scale.width,
+      height: this.scale.height,
+      cx,
+      cy,
+      arenaRadius,
+      hillRadius,
+      playerRadius,
+      players: [...this.players.values()],
+      localIds: this.localIds,
+      onHill: new Set(onHillList),
+      impacts,
+      spawnPads,
+      ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
+      hideUnusedLabels: (active) => this.hideUnusedLabels(active),
+      drawStick: (x, y, color, radius, highlight, squash, flash) =>
+        this.drawStick(x, y, color, radius, highlight, squash, flash),
+      burst: (x, y, color, n) => this.burst(x, y, color, n),
     });
   }
 

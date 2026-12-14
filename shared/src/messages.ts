@@ -94,7 +94,11 @@ export function validateTournament(cfg: TournamentConfig): TournamentConfig | nu
   if (
     !games.every(
       (g) =>
-        g === 'hex_fall' || g === 'bumper_brawl' || g === 'prison_escape' || g === 'body_swap'
+        g === 'hex_fall' ||
+        g === 'bumper_brawl' ||
+        g === 'prison_escape' ||
+        g === 'body_swap' ||
+        g === 'king_of_the_hill'
     )
   ) {
     return null;

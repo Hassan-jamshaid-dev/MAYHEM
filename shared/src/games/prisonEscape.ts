@@ -4,18 +4,21 @@ export const PE_CELL = 40;
 export const PE_COLS = 21;
 export const PE_ROWS = 15;
 
-/** Tuned for tense chase: snappy, not sluggish/chaotic. */
-export const PE_PRISONER_SPEED = 172;
-export const PE_GUARD_SPEED = 186;
-export const PE_BODY_RADIUS = 11;
+/** Tuned for tense chase: snappy continuous move, polished feel. */
+export const PE_PRISONER_SPEED = 198;
+export const PE_GUARD_SPEED = 212;
+export const PE_BODY_RADIUS = 10;
 
-/** Interact radius for key pickup / vault insert. */
-export const PE_INTERACT_RADIUS = 34;
+/** Walk-over pickup + auto vault insert (no interact required). */
+export const PE_PICKUP_RADIUS = 28;
+export const PE_VAULT_INSERT_RADIUS = 42;
+/** Legacy interact radius (manual insert fallback). */
+export const PE_INTERACT_RADIUS = 38;
 
-/** Forward scan beam — readable cone, fair 2s catch window. */
-export const PE_BEAM_LENGTH = PE_BODY_RADIUS * 6.2;
+/** Forward scan beam — readable cone, fair 1.5s catch window. */
+export const PE_BEAM_LENGTH = PE_BODY_RADIUS * 9.3;
 export const PE_BEAM_HALF_WIDTH = PE_BODY_RADIUS * 1.35;
-export const PE_CAPTURE_TIME_SEC = 2;
+export const PE_CAPTURE_TIME_SEC = 1.5;
 
 export const PE_PRISONER_COLOR = '#FF8C00';
 export const PE_GUARD_COLOR = '#1B3A6B';
@@ -221,12 +224,20 @@ export function peKeySpawnSets(): Vec2[][] {
 }
 
 export function canMoveTo(grid: number[][], x: number, y: number, radius = PE_BODY_RADIUS): boolean {
-  // Circle samples — avoids corner snagging on crates/walls
-  const samples = 8;
-  for (let i = 0; i < samples; i++) {
-    const a = (i / samples) * Math.PI * 2;
-    const px = x + Math.cos(a) * radius;
-    const py = y + Math.sin(a) * radius;
+  // Cardinal + diagonal samples — less sticky than dense ring at corners
+  const samples = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [0.7, 0.7],
+    [-0.7, 0.7],
+    [0.7, -0.7],
+    [-0.7, -0.7],
+  ];
+  for (const [sx, sy] of samples) {
+    const px = x + sx * radius;
+    const py = y + sy * radius;
     const col = Math.floor(px / PE_CELL);
     const row = Math.floor(py / PE_CELL);
     if (row < 0 || col < 0 || row >= grid.length || col >= grid[0].length) return false;
@@ -237,6 +248,14 @@ export function canMoveTo(grid: number[][], x: number, y: number, radius = PE_BO
   if (row < 0 || col < 0 || row >= grid.length || col >= grid[0].length) return false;
   if (isSolid(grid[row][col])) return false;
   return true;
+}
+
+/** Hand offset for carried key (matches prisoner stick arm). */
+export function peKeyHandOffset(angle: number): Vec2 {
+  return {
+    x: Math.cos(angle) * 13 + Math.cos(angle + Math.PI / 2) * 2,
+    y: Math.sin(angle) * 7 - 2,
+  };
 }
 
 /** Point-in-oriented rectangle (forward beam on floor). */
@@ -266,7 +285,7 @@ export function peObjectiveText(opts: {
   carrying: boolean;
 }): string {
   if (opts.unlocked) return 'Vault open — reach EXIT!';
-  if (opts.carrying) return 'Insert key at the vault!';
+  if (opts.carrying) return 'Bring the key to the vault!';
   if (opts.inserted === 0) return 'Collect 3 keys and escape!';
   return `Collect keys — vault ${opts.inserted}/3`;
 }
@@ -278,7 +297,7 @@ export function peObjectiveParts(opts: {
   carrying: boolean;
 }): { before: string; highlight?: string; after?: string } {
   if (opts.unlocked) return { before: 'Vault open — reach ', highlight: 'EXIT', after: '!' };
-  if (opts.carrying) return { before: 'Insert key at the ', highlight: 'vault', after: '!' };
+  if (opts.carrying) return { before: 'Bring the key to the ', highlight: 'vault', after: '!' };
   if (opts.inserted === 0) return { before: 'Collect ', highlight: '3 keys', after: ' and escape!' };
   return {
     before: 'Collect keys — vault ',

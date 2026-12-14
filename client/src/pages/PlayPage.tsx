@@ -8,6 +8,7 @@ import HexFallHud from '../components/game/HexFallHud';
 import BodySwapHud from '../components/game/BodySwapHud';
 import PrisonEscapeHud from '../components/game/PrisonEscapeHud';
 import BumperHud from '../components/game/BumperHud';
+import KingOfTheHillHud from '../components/game/KingOfTheHillHud';
 import MatchOverlay from '../components/game/MatchOverlay';
 import HexFall3D from '../game/hexfall3d/HexFall3D';
 import PhaserGame from '../game/PhaserGame';
@@ -49,7 +50,8 @@ export default function PlayPage() {
   const isBodySwap = (state?.gameId ?? session?.gameId) === 'body_swap';
   const isPrisonEscape = (state?.gameId ?? session?.gameId) === 'prison_escape';
   const isBumper = (state?.gameId ?? session?.gameId) === 'bumper_brawl';
-  const isArcadeHud = isHexFall || isBodySwap || isPrisonEscape || isBumper;
+  const isKoth = (state?.gameId ?? session?.gameId) === 'king_of_the_hill';
+  const isArcadeHud = isHexFall || isBodySwap || isPrisonEscape || isBumper || isKoth;
 
   const pushToast = (text: string, color?: string) => {
     const id = ++toastId.current;
@@ -262,6 +264,7 @@ export default function PlayPage() {
             <PrisonEscapeHud state={state} localPlayerIds={localIds} />
           )}
           {isBumper && state && <BumperHud state={state} />}
+          {isKoth && state && <KingOfTheHillHud state={state} />}
           <MatchOverlay
             countdown={countdown}
             toasts={toasts}
@@ -287,14 +290,18 @@ export default function PlayPage() {
         {session.playMode === 'offline'
           ? isBumper
             ? 'Steer ←→ · Accel/Reverse ↑↓ · Brake Space/Enter'
-            : isPrisonEscape
-              ? 'P1 WASD+Space · P2 Arrows+Enter · Interact picks/inserts keys'
-              : 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
+            : isKoth
+              ? 'P1 WASD+Space dash · P2 Arrows+Enter · Hold the hill!'
+              : isPrisonEscape
+                ? 'P1 WASD+Space · P2 Arrows+Enter · Interact picks/inserts keys'
+                : 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
           : isBumper
             ? 'Steer: A/D or ←→ · Accel/Reverse: W/S · Brake: Space / E'
-            : isPrisonEscape
-              ? 'Move: WASD / Arrows · Interact (keys/vault): Space / E'
-              : 'Move: WASD / Arrows · Action: Space / E'}
+            : isKoth
+              ? 'Move: WASD / Arrows · Dash/Bump: Space / E'
+              : isPrisonEscape
+                ? 'Move: WASD / Arrows · Interact (keys/vault): Space / E'
+                : 'Move: WASD / Arrows · Action: Space / E'}
       </p>
     </div>
   );
