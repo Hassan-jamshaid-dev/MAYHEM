@@ -11,6 +11,8 @@ import {
 } from '../render/HexFallWorld';
 import { Sfx } from '../sfx';
 import { BodySwapWorld } from '../render/BodySwapWorld';
+import { HideoutWorld } from '../render/HideoutWorld';
+import { BumperWorld } from '../render/BumperWorld';
 
 type Vec = { x: number; y: number };
 
@@ -78,7 +80,10 @@ export class MayhemGameScene extends Phaser.Scene {
   private lastCooldown = new Map<string, number>();
   private shuffleBanner = 0;
   private bodySwapWorld = new BodySwapWorld();
+  private bumperWorld = new BumperWorld();
   private swapPaired = new Set<string>();
+  private lastPingFlash = 0;
+  private lastImpactTick = -1;
 
   constructor() {
     super('MayhemGame');
@@ -133,6 +138,9 @@ export class MayhemGameScene extends Phaser.Scene {
       this.shuffleBanner = 0;
       this.swapPaired.clear();
       this.bodySwapWorld.reset();
+      this.bumperWorld.reset();
+      this.lastPingFlash = 0;
+      this.lastImpactTick = -1;
       this.rebuildDecor();
       this.cameras.main.setBackgroundColor(this.skyFor(state.gameId));
     }
@@ -212,12 +220,12 @@ export class MayhemGameScene extends Phaser.Scene {
         if (dist > 2) {
           ip.squash = Math.min(1.18, 0.92 + dist * 0.004);
         }
-        // impact detection
-        if (ip.alive && p.alive && dist > 40 && state.gameId === 'bumper_brawl') {
-          ip.hitFlash = 0.25;
-          this.shake = Math.max(this.shake, 0.22);
-          this.burst(p.x, p.y, Phaser.Display.Color.HexStringToColor(p.color).color, 10);
-          Sfx.hit();
+        // bumper impact juice (authoritative impacts also handled below)
+        if (ip.alive && p.alive && dist > 36 && state.gameId === 'bumper_brawl') {
+          ip.hitFlash = 0.22;
+          this.shake = Math.max(this.shake, 0.12);
+          this.burst(p.x, p.y, Phaser.Display.Color.HexStringToColor(p.color).color, 8);
+          Sfx.bumperHit();
         }
 
         // Body Swap: detect authoritative teleport (cooldown jump + large move)
@@ -352,11 +360,16 @@ export class MayhemGameScene extends Phaser.Scene {
 
         if (this.lastAlive.get(p.id) && !p.alive) {
           this.burst(ip.render.x, ip.render.y, 0xff3b3b, 16);
-          this.shake = Math.max(this.shake, 0.28);
-          Sfx.vanish();
+          this.shake = Math.max(this.shake, state.gameId === 'bumper_brawl' ? 0.14 : 0.28);
+          if (state.gameId === 'hideout') Sfx.capture();
+          else if (state.gameId === 'bumper_brawl') Sfx.bumperFall();
+          else Sfx.vanish();
         }
         this.lastAlive.set(p.id, p.alive);
         ip.alive = p.alive;
+        if (state.gameId === 'bumper_brawl') {
+          ip.angle = p.angle ?? ip.angle;
+        }
       }
     }
 
@@ -390,6 +403,30 @@ export class MayhemGameScene extends Phaser.Scene {
           this.knownSolid.delete(t.key);
           this.shake = Math.max(this.shake, 0.18);
           Sfx.tileFall();
+        }
+      }
+    }
+
+    if (state.gameId === 'hideout') {
+      const pings =
+        (state.entities.pings as Array<{ t: number }> | undefined) ||
+        (state.entities.ping ? [state.entities.ping as { t: number }] : []);
+      const maxT = pings.reduce((m, p) => Math.max(m, p.t ?? 0), 0);
+      if (maxT > 1.1 && this.lastPingFlash < 1.05) {
+        Sfx.ping();
+      }
+      this.lastPingFlash = maxT;
+    }
+
+    if (state.gameId === 'bumper_brawl') {
+      const impacts =
+        (state.entities.impacts as Array<{ x: number; y: number; power: number }>) || [];
+      if (impacts.length && state.tick !== this.lastImpactTick) {
+        this.lastImpactTick = state.tick;
+        for (const hit of impacts) {
+          this.burst(hit.x, hit.y, 0xffe86a, 6 + Math.floor((hit.power || 1) * 6));
+          this.shake = Math.max(this.shake, Math.min(0.16, 0.08 + (hit.power || 0) * 0.06));
+          Sfx.bumperHit();
         }
       }
     }
@@ -440,7 +477,12 @@ export class MayhemGameScene extends Phaser.Scene {
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.6);
       // Body Swap: overview camera stays locked on full arena — minimal shake only
-      const amp = this.state?.gameId === 'body_swap' ? 4 : 14;
+      const amp =
+        this.state?.gameId === 'body_swap' || this.state?.gameId === 'bumper_brawl'
+          ? 4
+          : this.state?.gameId === 'hideout'
+            ? 8
+            : 14;
       this.cameras.main.setScroll(
         (Math.random() - 0.5) * this.shake * amp,
         (Math.random() - 0.5) * this.shake * amp
@@ -475,15 +517,8 @@ export class MayhemGameScene extends Phaser.Scene {
     if (this.shuffleBanner > 0) {
       this.shuffleBanner = Math.max(0, this.shuffleBanner - dt);
     }
-    if (this.state.gameId === 'hex_fall' || this.state.gameId === 'body_swap') {
-      this.hud.setText('');
-      this.hud.setVisible(false);
-    } else {
-      this.hud.setVisible(true);
-      this.hud.setText(
-        `${this.state.gameId.replace('_', ' ').toUpperCase()}  •  ${Math.ceil(this.state.timeLeft)}s`
-      );
-    }
+    this.hud.setText('');
+    this.hud.setVisible(false);
   }
 
   private skyFor(id: string) {
@@ -507,8 +542,12 @@ export class MayhemGameScene extends Phaser.Scene {
       HexFallWorld.drawSky(g, w, h, this.timeAcc);
       return;
     }
-    // Body Swap draws its own theatrical backdrop inside BodySwapWorld.
-    if (this.state!.gameId === 'body_swap') {
+    // Body Swap / Hideout / Bumper draw their own backdrops.
+    if (
+      this.state!.gameId === 'body_swap' ||
+      this.state!.gameId === 'hideout' ||
+      this.state!.gameId === 'bumper_brawl'
+    ) {
       return;
     }
     const top = Phaser.Display.Color.HexStringToColor(this.skyFor(this.state!.gameId));
@@ -631,7 +670,7 @@ export class MayhemGameScene extends Phaser.Scene {
     }
   }
 
-  private drawTrails(ip: InterpPlayer, ox: number, oy: number) {
+  private drawTrails(ip: { color: string; trail: Vec[] }, ox: number, oy: number) {
     if (ip.trail.length < 2) return;
     for (let i = 0; i < ip.trail.length; i++) {
       const t = ip.trail[i];
@@ -642,7 +681,11 @@ export class MayhemGameScene extends Phaser.Scene {
   }
 
   private ensureLabel(id: string, name: string, x: number, y: number) {
-    const arcade = this.state?.gameId === 'body_swap' || this.state?.gameId === 'hex_fall';
+    const arcade =
+      this.state?.gameId === 'body_swap' ||
+      this.state?.gameId === 'hex_fall' ||
+      this.state?.gameId === 'hideout' ||
+      this.state?.gameId === 'bumper_brawl';
     let t = this.labels.get(id);
     if (!t) {
       t = this.add
@@ -773,153 +816,84 @@ export class MayhemGameScene extends Phaser.Scene {
 
   private drawBumper(cx: number, cy: number) {
     const radius = (this.state!.entities.arenaRadius as number) || 280;
-
-    // glossy arena
-    this.graphics.fillStyle(0xffd200, 0.4);
-    this.graphics.fillCircle(cx, cy, radius + 8);
-    this.graphics.lineStyle(8, 0x111111, 1);
-    this.graphics.strokeCircle(cx, cy, radius + 8);
-
-    this.graphics.fillStyle(0xfff3a0, 0.55);
-    this.graphics.fillCircle(cx, cy, radius);
-    this.graphics.lineStyle(5, 0x8e2de2, 0.85);
-    this.graphics.strokeCircle(cx, cy, radius - 16);
-    this.graphics.lineStyle(3, 0x111111, 0.35);
-    this.graphics.strokeCircle(cx, cy, radius - 40);
-
-    // lane dashes
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + this.timeAcc * 0.15;
-      const x1 = cx + Math.cos(a) * (radius * 0.35);
-      const y1 = cy + Math.sin(a) * (radius * 0.35);
-      this.graphics.fillStyle(0x8e2de2, 0.25);
-      this.graphics.fillCircle(x1, y1, 4);
-    }
-
-    const active = new Set<string>();
-    for (const ip of this.players.values()) {
-      if (!ip.alive) continue;
-      const x = cx + ip.render.x;
-      const y = cy + ip.render.y;
-      this.drawTrails(ip, cx, cy);
-      this.drawCar(x, y, ip.color, ip.squash, ip.hitFlash > 0);
-      this.drawStick(x, y - 6, ip.color, 9, this.localIds.has(ip.id), ip.squash, ip.hitFlash);
-      this.ensureLabel(ip.id, ip.displayName, x, y - 44);
-      active.add(ip.id);
-    }
-    this.hideUnusedLabels(active);
-  }
-
-  private drawCar(x: number, y: number, color: string, squash: number, flash: boolean) {
-    const g = this.graphics;
-    const col = flash ? 0xffffff : this.hexColor(color);
-    const rx = 24 * (2 - squash);
-    const ry = 18 * squash;
-    // body
-    g.fillStyle(0x111111, 0.25);
-    g.fillEllipse(x, y + 8, rx, ry * 0.45);
-    g.fillStyle(col, 1);
-    g.lineStyle(3, 0x111111, 1);
-    g.fillRoundedRect(x - rx, y - ry * 0.6, rx * 2, ry * 1.2, 10);
-    g.strokeRoundedRect(x - rx, y - ry * 0.6, rx * 2, ry * 1.2, 10);
-    // windshield gloss
-    g.fillStyle(0xffffff, 0.45);
-    g.fillRoundedRect(x - rx * 0.45, y - ry * 0.45, rx * 0.9, ry * 0.4, 6);
-    // bumpers
-    g.fillStyle(0xffd200, 1);
-    g.fillCircle(x - rx + 4, y, 5);
-    g.fillCircle(x + rx - 4, y, 5);
-    g.lineStyle(2, 0x111111, 1);
-    g.strokeCircle(x - rx + 4, y, 5);
-    g.strokeCircle(x + rx - 4, y, 5);
+    const impacts =
+      (this.state!.entities.impacts as Array<{ x: number; y: number; power: number }>) || [];
+    const dt = Math.min(0.05, this.game.loop.delta / 1000);
+    this.bumperWorld.draw({
+      graphics: this.graphics,
+      fx: this.fx,
+      bg: this.bg,
+      time: this.timeAcc,
+      dt,
+      width: this.scale.width,
+      height: this.scale.height,
+      cx,
+      cy,
+      arenaRadius: radius,
+      players: [...this.players.values()],
+      localIds: this.localIds,
+      impacts,
+      ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
+      hideUnusedLabels: (active) => this.hideUnusedLabels(active),
+      drawTrails: (ip, ox, oy) => this.drawTrails(ip, ox, oy),
+      burst: (x, y, color, n) => this.burst(x, y, color, n),
+    });
   }
 
   private drawHideout(cx: number, cy: number) {
     const grid = (this.state!.entities.grid as number[][]) || [];
-    const rows = grid.length;
-    const cols = grid[0]?.length || 0;
-    const mapW = cols * HIDEOUT_CELL;
-    const mapH = rows * HIDEOUT_CELL;
-    const ox = cx - mapW / 2;
-    const oy = cy - mapH / 2;
-
-    // floor
-    this.graphics.fillStyle(0x243a8c, 0.55);
-    this.graphics.fillRoundedRect(ox - 8, oy - 8, mapW + 16, mapH + 16, 12);
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const x = ox + c * HIDEOUT_CELL;
-        const y = oy + r * HIDEOUT_CELL;
-        if (grid[r][c] === 1) {
-          // glossy maze wall
-          this.graphics.fillStyle(0x6b2fff, 1);
-          this.graphics.fillRoundedRect(x + 2, y + 2, HIDEOUT_CELL - 4, HIDEOUT_CELL - 4, 6);
-          this.graphics.lineStyle(2.5, 0x111111, 1);
-          this.graphics.strokeRoundedRect(x + 2, y + 2, HIDEOUT_CELL - 4, HIDEOUT_CELL - 4, 6);
-          this.graphics.fillStyle(0xffffff, 0.18);
-          this.graphics.fillRoundedRect(x + 5, y + 5, HIDEOUT_CELL * 0.4, 6, 3);
-        } else {
-          const checker = (r + c) % 2 === 0;
-          this.graphics.fillStyle(checker ? 0x1e3278 : 0x182a66, 0.55);
-          this.graphics.fillRect(x, y, HIDEOUT_CELL, HIDEOUT_CELL);
-        }
-      }
-    }
-
-    const vision = this.state!.entities.vision as { runner: number; seeker: number };
-    const headstart = this.state!.entities.headstartLeft as number;
+    const vision = (this.state!.entities.vision as { runner: number; seeker: number }) || {
+      runner: 130,
+      seeker: 210,
+    };
+    const headstart = (this.state!.entities.headstartLeft as number) || 0;
+    const pings =
+      (this.state!.entities.pings as Array<{ x: number; y: number; radius: number; t: number }>) ||
+      (this.state!.entities.ping
+        ? [this.state!.entities.ping as { x: number; y: number; radius: number; t: number }]
+        : []);
     const local =
       [...this.players.values()].find((p) => this.localIds.has(p.id)) ||
-      [...this.players.values()][0];
+      [...this.players.values()][0] ||
+      null;
 
-    if (local) {
-      const vr = local.role === 'seeker' ? vision.seeker : vision.runner;
-      this.overlay.fillStyle(0x050816, 0.72);
-      this.overlay.fillRect(0, 0, this.scale.width, this.scale.height);
-      // vision glow
-      this.graphics.fillStyle(0xffffff, 0.07);
-      this.graphics.fillCircle(ox + local.render.x, oy + local.render.y, vr);
-      this.graphics.lineStyle(2, 0xffd200, 0.35);
-      this.graphics.strokeCircle(ox + local.render.x, oy + local.render.y, vr);
+    // Prefer a local runner for fog when offline (all ids local) so fog is demoable
+    let fogLocal = local;
+    if (this.localIds.size > 1) {
+      const runner = [...this.players.values()].find(
+        (p) => this.localIds.has(p.id) && p.role === 'runner' && p.alive
+      );
+      const seeker = [...this.players.values()].find(
+        (p) => this.localIds.has(p.id) && p.role === 'seeker' && p.alive
+      );
+      // Online: only one local. Offline splits: show fog from first local seat's perspective (P1).
+      fogLocal = local || runner || seeker;
     }
 
-    const ping = this.state!.entities.ping as {
-      x: number;
-      y: number;
-      radius: number;
-      t: number;
-    } | null;
-    if (ping) {
-      this.graphics.lineStyle(3, 0xffd200, Math.min(1, ping.t));
-      this.graphics.strokeCircle(ox + ping.x, oy + ping.y, ping.radius * (2 - ping.t));
-    }
-
-    const active = new Set<string>();
-    const localP =
-      this.state!.players.find((p) => this.localIds.has(p.id)) || this.state!.players[0];
-    for (const ip of this.players.values()) {
-      if (!ip.alive) continue;
-      const x = ox + ip.render.x;
-      const y = oy + ip.render.y;
-      const show =
-        !localP ||
-        ip.id === localP.id ||
-        localP.role === 'seeker' ||
-        Math.hypot(ip.render.x - (local?.render.x || 0), ip.render.y - (local?.render.y || 0)) <
-          (localP.role === 'seeker' ? vision.seeker : vision.runner);
-      if (!show) continue;
-      this.drawTrails(ip, ox, oy);
-      this.drawStick(x, y, ip.color, 12, this.localIds.has(ip.id), ip.squash, ip.hitFlash);
-      const tag = ip.role === 'seeker' ? `${ip.displayName} ★` : ip.displayName;
-      this.ensureLabel(ip.id, tag, x, y - 32);
-      active.add(ip.id);
-    }
-    this.hideUnusedLabels(active);
-
-    if (headstart > 0) {
-      this.hud.setText(`HEAD START ${Math.ceil(headstart)}s  •  Hide!`);
-    }
+    HideoutWorld.drawSky(this.bg, this.scale.width, this.scale.height, this.timeAcc);
+    HideoutWorld.draw({
+      graphics: this.graphics,
+      fx: this.fx,
+      overlay: this.overlay,
+      bg: this.bg,
+      time: this.timeAcc,
+      width: this.scale.width,
+      height: this.scale.height,
+      cx,
+      cy,
+      grid,
+      vision,
+      headstart,
+      pings,
+      players: [...this.players.values()],
+      localIds: this.localIds,
+      localPlayer: fogLocal
+        ? { id: fogLocal.id, role: fogLocal.role, render: fogLocal.render }
+        : null,
+      ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
+      hideUnusedLabels: (active) => this.hideUnusedLabels(active),
+      drawTrails: (ip, ox, oy) => this.drawTrails(ip, ox, oy),
+    });
   }
 
   private drawBodySwap(cx: number, cy: number) {

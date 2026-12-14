@@ -1,4 +1,8 @@
 import {
+  BODY_SWAP_DURATION_SEC,
+  BUMPER_DURATION_SEC,
+  HEX_FALL_DURATION_SEC,
+  HIDEOUT_DURATION_SEC,
   PLAYER_COLORS,
   QUICK_MATCH_DURATION_SEC,
   TICK_MS,
@@ -148,7 +152,7 @@ export class LocalMatchHost {
   private async beginRound() {
     this.stop();
     this.tick = 0;
-    this.phase = 'playing';
+    this.phase = 'countdown';
     if (this.mode === 'tournament' && this.tournament) {
       this.gameId = this.tournament.games[this.roundIndex];
     }
@@ -167,8 +171,8 @@ export class LocalMatchHost {
       place: 0,
       input: createEmptyInput(),
     }));
-    const duration = this.mode === 'quick' ? QUICK_MATCH_DURATION_SEC : 90;
-    this.engine.init(simPlayers, this.seed + this.roundIndex * 17, Math.min(duration, 90));
+    const duration = offlineMatchDurationSec(this.gameId, this.mode);
+    this.engine.init(simPlayers, this.seed + this.roundIndex * 17, duration);
     this.handlers.onRoundStart?.(this.gameId, this.roundIndex);
     this.handlers.onMatchStart?.({ mode: this.mode, gameId: this.gameId });
     // Show arena during countdown (no sim ticks yet — positions frozen).
@@ -179,6 +183,7 @@ export class LocalMatchHost {
       await sleep(700);
     }
     this.handlers.onCountdown?.(0);
+    this.phase = 'playing';
 
     this.interval = setInterval(() => this.step(), TICK_MS);
   }
@@ -261,6 +266,20 @@ export class LocalMatchHost {
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function offlineMatchDurationSec(gameId: GameId, mode: MatchMode): number {
+  if (gameId === 'hideout') return HIDEOUT_DURATION_SEC;
+  if (gameId === 'bumper_brawl') {
+    return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : BUMPER_DURATION_SEC;
+  }
+  if (gameId === 'hex_fall') {
+    return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : HEX_FALL_DURATION_SEC;
+  }
+  if (gameId === 'body_swap') {
+    return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : BODY_SWAP_DURATION_SEC;
+  }
+  return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : 90;
 }
 
 /** Keyboard split bindings for offline play */

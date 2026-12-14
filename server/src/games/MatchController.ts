@@ -1,4 +1,8 @@
 import {
+  BUMPER_DURATION_SEC,
+  HIDEOUT_DURATION_SEC,
+  HEX_FALL_DURATION_SEC,
+  BODY_SWAP_DURATION_SEC,
   QUICK_MATCH_DURATION_SEC,
   TICK_MS,
   coinsForPlace,
@@ -122,12 +126,7 @@ export class MatchController {
       input: createEmptyInput(),
     }));
 
-    const duration =
-      this.gameId === 'hideout'
-        ? 90
-        : this.mode === 'quick'
-          ? QUICK_MATCH_DURATION_SEC
-          : 90;
+    const duration = matchDurationSec(this.gameId, this.mode);
 
     this.engine.init(simPlayers, this.seed + this.roundIndex * 17, duration);
     this.listeners.onRoundStart?.(this.gameId, this.roundIndex);
@@ -241,6 +240,20 @@ export class MatchController {
 
     this.listeners.onMatchEnd?.(summary);
   }
+}
+
+function matchDurationSec(gameId: GameId, mode: MatchMode): number {
+  if (gameId === 'hideout') return HIDEOUT_DURATION_SEC;
+  if (gameId === 'bumper_brawl') {
+    return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : BUMPER_DURATION_SEC;
+  }
+  if (gameId === 'hex_fall') {
+    return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : HEX_FALL_DURATION_SEC;
+  }
+  if (gameId === 'body_swap') {
+    return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : BODY_SWAP_DURATION_SEC;
+  }
+  return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : 90;
 }
 
 function sleep(ms: number) {

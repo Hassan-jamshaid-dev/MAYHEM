@@ -253,6 +253,27 @@ export const Sfx = {
     setTimeout(() => noiseBurst(0.08, 0.03, 140), 50);
   },
 
+  /** Hideout */
+  ping: () => {
+    tone(520, 0.06, 'sine', 0.03, 400);
+    setTimeout(() => tone(380, 0.1, 'triangle', 0.028, 200), 40);
+  },
+  capture: () => {
+    tone(200, 0.08, 'sawtooth', 0.045, 70);
+    setTimeout(() => tone(140, 0.12, 'triangle', 0.04, 50), 50);
+    setTimeout(() => noiseBurst(0.1, 0.035, 220), 30);
+  },
+
+  /** Bumper Brawl */
+  bumperHit: () => {
+    tone(110, 0.07, 'sawtooth', 0.05, 55);
+    noiseBurst(0.05, 0.03, 400);
+  },
+  bumperFall: () => {
+    tone(240, 0.12, 'triangle', 0.04, 70);
+    setTimeout(() => noiseBurst(0.1, 0.035, 160), 40);
+  },
+
   /** Body Swap */
   swap: () => {
     tone(400, 0.05, 'sine', 0.04, 700);

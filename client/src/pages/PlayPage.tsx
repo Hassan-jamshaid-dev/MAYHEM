@@ -6,6 +6,8 @@ import ArcadeBackground from '../components/ui/ArcadeBackground';
 import VolumeControls from '../components/ui/VolumeControls';
 import HexFallHud from '../components/game/HexFallHud';
 import BodySwapHud from '../components/game/BodySwapHud';
+import HideoutHud from '../components/game/HideoutHud';
+import BumperHud from '../components/game/BumperHud';
 import MatchOverlay from '../components/game/MatchOverlay';
 import HexFall3D from '../game/hexfall3d/HexFall3D';
 import PhaserGame from '../game/PhaserGame';
@@ -45,6 +47,9 @@ export default function PlayPage() {
 
   const isHexFall = (state?.gameId ?? session?.gameId) === 'hex_fall';
   const isBodySwap = (state?.gameId ?? session?.gameId) === 'body_swap';
+  const isHideout = (state?.gameId ?? session?.gameId) === 'hideout';
+  const isBumper = (state?.gameId ?? session?.gameId) === 'bumper_brawl';
+  const isArcadeHud = isHexFall || isBodySwap || isHideout || isBumper;
 
   const pushToast = (text: string, color?: string) => {
     const id = ++toastId.current;
@@ -220,12 +225,12 @@ export default function PlayPage() {
   return (
     <div
       className={`relative flex min-h-full flex-col overflow-hidden ${
-        isHexFall || isBodySwap ? 'px-2 py-2 sm:px-3 sm:py-3' : 'px-3 py-4'
+        isArcadeHud ? 'px-2 py-2 sm:px-3 sm:py-3' : 'px-3 py-4'
       }`}
     >
       <ArcadeBackground intensity="soft" />
 
-      {!isHexFall && !isBodySwap && (
+      {!isArcadeHud && (
         <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
           <h2 className="mayhem-logo-text font-display text-2xl font-bold leading-none tracking-tight">
             MAYHEM
@@ -239,7 +244,7 @@ export default function PlayPage() {
       <div className="relative z-10 flex flex-1 items-center justify-center">
         <div
           className={`relative w-full overflow-hidden ${
-            isHexFall || isBodySwap ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
+            isArcadeHud ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
           }`}
         >
           {isHexFall ? (
@@ -253,6 +258,8 @@ export default function PlayPage() {
           )}
           {isHexFall && state && <HexFallHud state={state} />}
           {isBodySwap && state && <BodySwapHud state={state} localPlayerIds={localIds} />}
+          {isHideout && state && <HideoutHud state={state} localPlayerIds={localIds} />}
+          {isBumper && state && <BumperHud state={state} />}
           <MatchOverlay
             countdown={countdown}
             toasts={toasts}
@@ -265,7 +272,7 @@ export default function PlayPage() {
             <VolumeControls compact />
           </div>
         </div>
-        {roundBanner && !isHexFall && !isBodySwap && (
+        {roundBanner && !isArcadeHud && (
           <div className="pointer-events-none absolute left-0 right-0 top-4 z-30 flex justify-center">
             <span className="animate-panel-in rounded-xl border-[3.5px] border-black bg-mayhem-yellow px-4 py-2 font-display text-lg font-bold text-black shadow-chunky">
               {roundBanner}
@@ -276,8 +283,12 @@ export default function PlayPage() {
 
       <p className="relative z-10 mt-2 text-center text-sm font-bold text-white text-outline sm:mt-3">
         {session.playMode === 'offline'
-          ? 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
-          : 'Move: WASD / Arrows · Action: Space / E'}
+          ? isBumper
+            ? 'Steer ←→ · Accel/Reverse ↑↓ · Brake Space/Enter'
+            : 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
+          : isBumper
+            ? 'Steer: A/D or ←→ · Accel/Reverse: W/S · Brake: Space / E'
+            : 'Move: WASD / Arrows · Action: Space / E'}
       </p>
     </div>
   );

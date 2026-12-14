@@ -41,7 +41,7 @@ export const GAME_META: Record<
   hideout: {
     name: 'HIDEOUT',
     shortName: 'Hideout',
-    description: 'Runners get a head start. Seeker hunts with wider vision!',
+    description: '1 seeker vs runners — head start, cover, approximate pings!',
     color: '#2ED33C',
   },
   body_swap: {
@@ -55,8 +55,8 @@ export const GAME_META: Record<
 export const TOURNAMENT_POINTS = [4, 3, 2, 1];
 
 export const HIDEOUT_HEADSTART_SEC = 10;
-export const HIDEOUT_DURATION_SEC = 90;
-export const HIDEOUT_PING_INTERVAL_SEC = 8;
+export const HIDEOUT_DURATION_SEC = 120;
+export const HIDEOUT_PING_INTERVAL_SEC = 5;
 
 export const BODY_SWAP_COOLDOWN_SEC = 6;
 export const BODY_SWAP_DURATION_SEC = 90;
