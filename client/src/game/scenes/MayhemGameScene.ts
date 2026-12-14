@@ -332,6 +332,11 @@ export class MayhemGameScene extends Phaser.Scene {
 
         ip.prev = { ...ip.target };
         ip.target = { x: p.x, y: p.y };
+        // Prison Escape local: snap render to authority so held-key motion never looks sticky/laggy
+        if (state.gameId === 'prison_escape' && this.localIds.has(p.id)) {
+          ip.render.x = p.x;
+          ip.render.y = p.y;
+        }
         ip.displayName = p.displayName;
         // Outer color may shuffle — flash when painted look changes.
         if (state.gameId === 'body_swap' && ip.color !== p.color) {
@@ -554,23 +559,26 @@ export class MayhemGameScene extends Phaser.Scene {
     const isKoth = this.state?.gameId === 'king_of_the_hill';
     for (const ip of this.players.values()) {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
+      const isLocal = this.localIds.has(ip.id);
       const localBoost =
-        isBodySwap && this.localIds.has(ip.id)
+        isBodySwap && isLocal
           ? 42
           : isBodySwap
             ? 30
-            : isPrison && this.localIds.has(ip.id)
-              ? 58
+            : isPrison && isLocal
+              ? 90
               : isPrison
-                ? 40
+                ? 55
                 : isKoth
                   ? 22
                   : 14;
-      // Prison Escape: near-snap local + soft remote for chase readability
+      // Prison Escape: hard-snap local + snappy remote (held-key chase must feel instant)
       const follow = Math.min(
         1,
         isPrison
-          ? Math.max(k * localBoost, dt * (this.localIds.has(ip.id) ? 32 : 22))
+          ? isLocal
+            ? 1
+            : Math.max(k * localBoost, dt * 36)
           : k * localBoost
       );
       ip.render.x += (ip.target.x - ip.render.x) * follow;

@@ -228,7 +228,7 @@ export class KingOfTheHillEngine implements GameEngine {
         const rel = (a.vx - b.vx) * ux + (a.vy - b.vy) * uy;
 
         if (aDash || bDash || Math.abs(rel) > 80) {
-          const power = aDash || bDash ? 1.15 : Math.min(1.2, Math.abs(rel) / 280);
+          const power = aDash || bDash ? 1.3 : Math.min(1.35, Math.abs(rel) / 240);
           const knock = KOTH_KNOCKBACK * (0.55 + power * 0.55);
           if (aDash && !bDash) {
             b.vx += ux * knock;
@@ -241,10 +241,10 @@ export class KingOfTheHillEngine implements GameEngine {
             b.vx *= 0.55;
             b.vy *= 0.55;
           } else {
-            a.vx -= ux * knock * 0.55;
-            a.vy -= uy * knock * 0.55;
-            b.vx += ux * knock * 0.55;
-            b.vy += uy * knock * 0.55;
+            a.vx -= ux * knock * 0.65;
+            a.vy -= uy * knock * 0.65;
+            b.vx += ux * knock * 0.65;
+            b.vy += uy * knock * 0.65;
           }
           this.impacts.push({
             x: (a.x + b.x) * 0.5,
@@ -254,7 +254,7 @@ export class KingOfTheHillEngine implements GameEngine {
           });
         } else {
           // gentle bounce
-          const bounce = 40;
+          const bounce = 90;
           a.vx -= ux * bounce;
           a.vy -= uy * bounce;
           b.vx += ux * bounce;

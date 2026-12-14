@@ -168,6 +168,7 @@ export default function PlayPage() {
     }
   }, [navigate, patchSession, session?.playMode, keys]);
 
+  // Online: held-key Set + poll every TICK_MS (prison_escape / body_swap continuous move).
   useKeyboardInput(
     (input) => {
       matchBridge.online?.sendInput(input);
@@ -176,6 +177,7 @@ export default function PlayPage() {
   );
 
   // Offline: keep host pointed at the live held-key Set (polled every sim step).
+  // Bind early + on mount so prison_escape never misses continuous hold after countdown.
   useEffect(() => {
     if (session?.playMode !== 'offline' || !matchBridge.offline) return;
     matchBridge.offline.setHeldKeys(keys.current);

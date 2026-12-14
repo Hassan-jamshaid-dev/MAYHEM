@@ -192,6 +192,7 @@ export class LocalMatchHost {
   private step() {
     // Sanity: poll held-key Set every sim tick (not keydown impulses).
     // Split bindings → continuous move for all seats while keys stay down.
+    // Critical for prison_escape / body_swap: hold = keep moving every tick.
     if (this.heldKeys && this.phase === 'playing') {
       const inputs = readOfflineInputs(this.heldKeys);
       for (const [pid, input] of Object.entries(inputs)) {

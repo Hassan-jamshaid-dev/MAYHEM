@@ -4,11 +4,14 @@ import {
   BUMPER_ARENA_RADIUS,
   BUMPER_BOUNCE,
   BUMPER_BRAKE,
+  BUMPER_COAST_DRAG,
   BUMPER_FRICTION,
   BUMPER_KNOCKBACK,
+  BUMPER_MATTER_DT,
   BUMPER_MAX_SPEED,
   BUMPER_PLAYER_RADIUS,
   BUMPER_REVERSE_ACCEL,
+  BUMPER_REVERSE_MAX,
   BUMPER_STEER_RATE,
   BUMPER_TURN_SLIP,
   bumperSpawnPositions,
@@ -19,6 +22,14 @@ import { createEmptyInput } from '../messages';
 import type { GameEngine, SimPlayer } from './types';
 import { toPlayerSnapshot } from './types';
 
+/**
+ * Matter.js stores `body.velocity` as displacement-per-engine-step, not units/sec.
+ * Feeding "units/sec" values (~200–400) into setVelocity while stepping at 50ms
+ * moved cars an entire arena radius in one tick → instant elim on throttle.
+ *
+ * Driving math uses world units/sec; we convert at the Matter boundary using
+ * BUMPER_MATTER_DT substeps (≤16.67ms) so forces/collisions stay stable.
+ */
 export class BumperBrawlEngine implements GameEngine {
   readonly gameId = 'bumper_brawl' as const;
   private players: SimPlayer[] = [];
@@ -49,28 +60,38 @@ export class BumperBrawlEngine implements GameEngine {
     this.facing.clear();
     this.knockouts.clear();
     this.impacts = [];
-    this.engine = Matter.Engine.create({ gravity: { x: 0, y: 0 } });
+    this.engine = Matter.Engine.create({
+      gravity: { x: 0, y: 0 },
+      enableSleeping: false,
+    });
 
     const spawns = bumperSpawnPositions(this.players.length);
     this.players.forEach((p, i) => {
       p.x = spawns[i].x;
       p.y = spawns[i].y;
-      const face = Math.atan2(spawns[i].y, spawns[i].x) + Math.PI; // face inward
+      // Face toward arena center so opening throttle drives inward, not off the rim.
+      const face = Math.atan2(-spawns[i].y, -spawns[i].x);
       this.facing.set(p.id, face);
       p.angle = face;
+      p.vx = 0;
+      p.vy = 0;
       this.knockouts.set(p.id, 0);
       const body = Matter.Bodies.circle(p.x, p.y, BUMPER_PLAYER_RADIUS, {
         frictionAir: BUMPER_FRICTION,
         restitution: BUMPER_BOUNCE,
-        friction: 0.01,
+        friction: 0.002,
         label: p.id,
-        density: 0.0022,
+        density: 0.002,
       });
+      Matter.Body.setVelocity(body, { x: 0, y: 0 });
+      Matter.Body.setAngularVelocity(body, 0);
       this.bodies.set(p.id, body);
-      Matter.Composite.add(this.engine.world, body);
     });
+    Matter.Composite.add(this.engine.world, [...this.bodies.values()]);
 
     Matter.Events.on(this.engine, 'collisionStart', (event) => {
+      // Matter 0.20 getVelocity is in units per base-delta (~1/60s)
+      const toWorld = 1 / BUMPER_MATTER_DT;
       for (const pair of event.pairs) {
         const a = pair.bodyA;
         const b = pair.bodyB;
@@ -81,30 +102,26 @@ export class BumperBrawlEngine implements GameEngine {
         const dist = Math.hypot(nx, ny) || 1;
         const ux = nx / dist;
         const uy = ny / dist;
-        const relVx = a.velocity.x - b.velocity.x;
-        const relVy = a.velocity.y - b.velocity.y;
+        const va = Matter.Body.getVelocity(a);
+        const vb = Matter.Body.getVelocity(b);
+        const relVx = (va.x - vb.x) * toWorld;
+        const relVy = (va.y - vb.y) * toWorld;
         const approach = relVx * ux + relVy * uy;
-        if (approach < 40) continue;
-        const impulse = approach * BUMPER_KNOCKBACK * 0.018;
+        if (approach < 35) continue;
+        const boost = approach * BUMPER_KNOCKBACK * 0.012; // world units/sec
         Matter.Body.setVelocity(a, {
-          x: a.velocity.x - ux * impulse,
-          y: a.velocity.y - uy * impulse,
+          x: va.x - (ux * boost) / toWorld,
+          y: va.y - (uy * boost) / toWorld,
         });
         Matter.Body.setVelocity(b, {
-          x: b.velocity.x + ux * impulse,
-          y: b.velocity.y + uy * impulse,
+          x: vb.x + (ux * boost) / toWorld,
+          y: vb.y + (uy * boost) / toWorld,
         });
         this.impacts.push({
           x: (a.position.x + b.position.x) * 0.5,
           y: (a.position.y + b.position.y) * 0.5,
-          power: Math.min(1.5, approach / 280),
+          power: Math.min(1.5, approach / 260),
         });
-        // credit the faster car as the bumper
-        const aSpeed = Math.hypot(a.velocity.x, a.velocity.y);
-        const bSpeed = Math.hypot(b.velocity.x, b.velocity.y);
-        const bumperId = aSpeed >= bSpeed ? a.label : b.label;
-        this.knockouts.set(bumperId, (this.knockouts.get(bumperId) || 0) + 0); // impact only; KO credited on elim
-        // stash last bumper id on bodies via plugin-less map
         (a as Matter.Body & { lastHitBy?: string }).lastHitBy = b.label;
         (b as Matter.Body & { lastHitBy?: string }).lastHitBy = a.label;
       }
@@ -118,8 +135,11 @@ export class BumperBrawlEngine implements GameEngine {
 
   update(dt: number): void {
     if (this.finished) return;
-    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    const step = Math.max(1 / 120, Math.min(0.05, dt));
+    this.timeLeft = Math.max(0, this.timeLeft - step);
     this.impacts = [];
+
+    const mdt = BUMPER_MATTER_DT;
 
     for (const p of this.players) {
       if (!p.alive) continue;
@@ -128,65 +148,98 @@ export class BumperBrawlEngine implements GameEngine {
 
       let face = this.facing.get(p.id) ?? p.angle ?? 0;
       const steer = (p.input.right ? 1 : 0) - (p.input.left ? 1 : 0);
-      const speed = Math.hypot(body.velocity.x, body.velocity.y);
-      const steerScale = 0.55 + 0.45 / (1 + speed / 220);
-      face += steer * BUMPER_STEER_RATE * steerScale * dt;
+
+      // Matter 0.20 velocities are units-per-base-delta; convert to units/sec
+      const mv = Matter.Body.getVelocity(body);
+      let vx = mv.x / mdt;
+      let vy = mv.y / mdt;
+      let speed = Math.hypot(vx, vy);
+
+      const steerScale = 0.5 + 0.5 / (1 + speed / 150);
+      face += steer * BUMPER_STEER_RATE * steerScale * step;
       this.facing.set(p.id, face);
       p.angle = face;
 
-      // Slippery turn: bleed lateral velocity when steering hard
-      if (Math.abs(steer) > 0 && speed > 40) {
-        const fx = Math.cos(face);
-        const fy = Math.sin(face);
-        const forward = body.velocity.x * fx + body.velocity.y * fy;
-        const lx = body.velocity.x - fx * forward;
-        const ly = body.velocity.y - fy * forward;
-        Matter.Body.setVelocity(body, {
-          x: fx * forward + lx * BUMPER_TURN_SLIP,
-          y: fy * forward + ly * BUMPER_TURN_SLIP,
-        });
+      const fx = Math.cos(face);
+      const fy = Math.sin(face);
+
+      // Oily turn: keep most lateral velocity → long drifts
+      if (Math.abs(steer) > 0 && speed > 24) {
+        const along = vx * fx + vy * fy;
+        const lx = vx - fx * along;
+        const ly = vy - fy * along;
+        vx = fx * along + lx * BUMPER_TURN_SLIP;
+        vy = fy * along + ly * BUMPER_TURN_SLIP;
+        speed = Math.hypot(vx, vy);
       }
 
-      if (p.input.action || p.input.action2) {
-        Matter.Body.setVelocity(body, {
-          x: body.velocity.x * BUMPER_BRAKE,
-          y: body.velocity.y * BUMPER_BRAKE,
-        });
+      const braking = p.input.action || p.input.action2;
+      if (braking) {
+        vx *= BUMPER_BRAKE;
+        vy *= BUMPER_BRAKE;
       }
 
-      const forward = (p.input.up ? 1 : 0) - (p.input.down ? 1 : 0);
-      if (forward !== 0) {
-        const accel = forward > 0 ? BUMPER_ACCEL : BUMPER_REVERSE_ACCEL;
-        Matter.Body.applyForce(body, body.position, {
-          x: Math.cos(face) * forward * accel * body.mass * 0.001,
-          y: Math.sin(face) * forward * accel * body.mass * 0.001,
-        });
+      const throttle = (p.input.up ? 1 : 0) - (p.input.down ? 1 : 0);
+      if (throttle !== 0) {
+        const accel = throttle > 0 ? BUMPER_ACCEL : BUMPER_REVERSE_ACCEL;
+        vx += fx * throttle * accel * step;
+        vy += fy * throttle * accel * step;
+      } else if (!braking && speed > 1) {
+        // Light ice drag while coasting — still very slippery
+        const drag = Math.min(speed, BUMPER_COAST_DRAG * step);
+        vx -= (vx / speed) * drag;
+        vy -= (vy / speed) * drag;
       }
 
-      const spd = Math.hypot(body.velocity.x, body.velocity.y);
-      if (spd > BUMPER_MAX_SPEED) {
-        Matter.Body.setVelocity(body, {
-          x: (body.velocity.x / spd) * BUMPER_MAX_SPEED,
-          y: (body.velocity.y / spd) * BUMPER_MAX_SPEED,
-        });
+      speed = Math.hypot(vx, vy);
+      const alongNow = vx * fx + vy * fy;
+      // Use reverse cap whenever mostly moving backward relative to facing
+      const maxSpd = alongNow < -4 ? BUMPER_REVERSE_MAX : BUMPER_MAX_SPEED;
+      if (speed > maxSpd) {
+        const s = maxSpd / speed;
+        vx *= s;
+        vy *= s;
       }
+
+      Matter.Body.setVelocity(body, { x: vx * mdt, y: vy * mdt });
+      Matter.Body.setAngle(body, face);
+      Matter.Body.setAngularVelocity(body, 0);
+      body.force.x = 0;
+      body.force.y = 0;
     }
 
-    Matter.Engine.update(this.engine, dt * 1000);
+    // Substep Matter at base-delta (≤16.67ms) so Verlet + setVelocity stay stable
+    const substeps = Math.max(1, Math.round(step / mdt));
+    for (let i = 0; i < substeps; i++) {
+      Matter.Engine.update(this.engine, mdt * 1000);
+    }
 
     for (const p of this.players) {
       if (!p.alive) continue;
       const body = this.bodies.get(p.id);
       if (!body) continue;
+
+      const mv = Matter.Body.getVelocity(body);
+      let vx = mv.x / mdt;
+      let vy = mv.y / mdt;
+      const spd = Math.hypot(vx, vy);
+      const postMax = BUMPER_MAX_SPEED * 1.4; // brief knockback overspeed
+      if (spd > postMax) {
+        const s = postMax / spd;
+        vx *= s;
+        vy *= s;
+        Matter.Body.setVelocity(body, { x: vx * mdt, y: vy * mdt });
+      }
+
       p.x = body.position.x;
       p.y = body.position.y;
-      p.vx = body.velocity.x;
-      p.vy = body.velocity.y;
+      p.vx = vx;
+      p.vy = vy;
       p.angle = this.facing.get(p.id) ?? body.angle;
 
       if (isOutsideArena(p.x, p.y)) {
         const hitBy = (body as Matter.Body & { lastHitBy?: string }).lastHitBy;
-        if (hitBy) {
+        if (hitBy && hitBy !== p.id) {
           this.knockouts.set(hitBy, (this.knockouts.get(hitBy) || 0) + 1);
           const attacker = this.players.find((x) => x.id === hitBy);
           if (attacker) attacker.score += 1;
@@ -212,7 +265,6 @@ export class BumperBrawlEngine implements GameEngine {
   private finish() {
     this.finished = true;
     const alive = this.players.filter((x) => x.alive);
-    // Survivors ranked by knockouts then proximity to center (survival / control)
     alive
       .sort((a, b) => {
         const ka = this.knockouts.get(a.id) || 0;

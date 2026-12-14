@@ -15,7 +15,7 @@ export const KOTH_MAX_SPEED = 255;
 export const KOTH_DASH_SPEED = 520;
 export const KOTH_DASH_COOLDOWN_SEC = 1.15;
 export const KOTH_DASH_DURATION_SEC = 0.16;
-export const KOTH_KNOCKBACK = 340;
+export const KOTH_KNOCKBACK = 700;
 export const KOTH_BUMP_RADIUS = KOTH_PLAYER_RADIUS * 2.05;
 
 /** Continuous score while standing on the hill (points / sec). */

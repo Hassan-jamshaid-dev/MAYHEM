@@ -42,7 +42,9 @@ type PeEvent =
 /**
  * PRISON ESCAPE — asymmetric team chase.
  * Prisoners collect 3 keys → insert at vault → reach EXIT.
- * Guards scan with forward beams (1.5s continuous capture).
+ * Guards scan with forward beams (1.2s continuous capture).
+ * Movement reads held-key input every tick (left/right/up/down booleans) —
+ * never impulse/one-shot; client polls a held Set online + offline.
  */
 export class PrisonEscapeEngine implements GameEngine {
   readonly gameId = 'prison_escape' as const;
@@ -169,6 +171,7 @@ export class PrisonEscapeEngine implements GameEngine {
   private movePlayer(p: SimPlayer, dt: number) {
     let dx = 0;
     let dy = 0;
+    // Held booleans from client poll — stay true every tick while key is down.
     if (p.input.left) dx -= 1;
     if (p.input.right) dx += 1;
     if (p.input.up) dy -= 1;
@@ -182,7 +185,7 @@ export class PrisonEscapeEngine implements GameEngine {
     const len = Math.hypot(dx, dy) || 1;
     const mx = (dx / len) * speed * dt;
     const my = (dy / len) * speed * dt;
-    const steps = Math.max(1, Math.ceil(Math.hypot(mx, my) / 5));
+    const steps = Math.max(1, Math.ceil(Math.hypot(mx, my) / 4));
     const sx = mx / steps;
     const sy = my / steps;
     for (let i = 0; i < steps; i++) {
@@ -200,14 +203,16 @@ export class PrisonEscapeEngine implements GameEngine {
       p.y += my;
       return;
     }
-    // Axis-independent slide first (keeps hold-keys always advancing along free axis)
+    // Axis-independent slide (keeps hold-keys advancing on the free axis)
+    const x0 = p.x;
+    const y0 = p.y;
     if (mx !== 0 && canMoveTo(this.grid, p.x + mx, p.y, r)) {
       p.x += mx;
     } else if (mx !== 0) {
-      for (const nudge of [-10, 10, -16, 16]) {
-        if (canMoveTo(this.grid, p.x + mx, p.y + nudge * 0.4, r * 0.9)) {
+      for (const nudge of [-8, 8, -14, 14, -20, 20]) {
+        if (canMoveTo(this.grid, p.x + mx, p.y + nudge * 0.35, r * 0.85)) {
           p.x += mx;
-          p.y += nudge * 0.28;
+          p.y += nudge * 0.32;
           break;
         }
       }
@@ -215,12 +220,21 @@ export class PrisonEscapeEngine implements GameEngine {
     if (my !== 0 && canMoveTo(this.grid, p.x, p.y + my, r)) {
       p.y += my;
     } else if (my !== 0) {
-      for (const nudge of [-10, 10, -16, 16]) {
-        if (canMoveTo(this.grid, p.x + nudge * 0.4, p.y + my, r * 0.9)) {
+      for (const nudge of [-8, 8, -14, 14, -20, 20]) {
+        if (canMoveTo(this.grid, p.x + nudge * 0.35, p.y + my, r * 0.85)) {
           p.y += my;
-          p.x += nudge * 0.28;
+          p.x += nudge * 0.32;
           break;
         }
+      }
+    }
+    // Last-ditch: tiny probe so held keys don't glue on crate/wall corners
+    if (p.x === x0 && p.y === y0) {
+      if (mx !== 0 && canMoveTo(this.grid, p.x + Math.sign(mx) * 2.5, p.y, r * 0.8)) {
+        p.x += Math.sign(mx) * 2.5;
+      }
+      if (my !== 0 && canMoveTo(this.grid, p.x, p.y + Math.sign(my) * 2.5, r * 0.8)) {
+        p.y += Math.sign(my) * 2.5;
       }
     }
   }
