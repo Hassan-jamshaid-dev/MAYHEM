@@ -87,7 +87,17 @@ export function validateRoomCode(code: string): string | null {
 export function validateTournament(cfg: TournamentConfig): TournamentConfig | null {
   if (cfg.rounds !== 3 && cfg.rounds !== 5) return null;
   if (!Array.isArray(cfg.games) || cfg.games.length !== cfg.rounds) return null;
-  const valid = new Set(['hex_fall', 'bumper_brawl', 'hideout', 'body_swap']);
-  if (!cfg.games.every((g) => valid.has(g))) return null;
-  return cfg;
+  // Map legacy hideout → prison_escape for tournament history / old configs
+  const games = cfg.games.map((g) =>
+    (g as string) === 'hideout' ? 'prison_escape' : g
+  ) as GameId[];
+  if (
+    !games.every(
+      (g) =>
+        g === 'hex_fall' || g === 'bumper_brawl' || g === 'prison_escape' || g === 'body_swap'
+    )
+  ) {
+    return null;
+  }
+  return { ...cfg, games };
 }

@@ -36,7 +36,10 @@ export default function ModeSelectPage() {
       gameId: mode === 'quick' ? session.gameId || 'hex_fall' : undefined,
       tournament:
         mode === 'tournament'
-          ? session.tournament || { rounds: 3, games: ['hex_fall', 'bumper_brawl', 'hideout'] }
+          ? session.tournament || {
+              rounds: 3,
+              games: ['hex_fall', 'bumper_brawl', 'prison_escape'],
+            }
           : undefined,
     });
     if (session.playMode === 'offline') {

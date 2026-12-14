@@ -3,8 +3,8 @@ import type { GameId } from '@mayhem/shared';
 /** Rich mockup-faithful card artwork for each mini-game. */
 export default function GameArt({ gameId }: { gameId: GameId }) {
   switch (gameId) {
-    case 'hideout':
-      return <HideoutArt />;
+    case 'prison_escape':
+      return <PrisonEscapeArt />;
     case 'body_swap':
       return <BodySwapArt />;
     case 'hex_fall':
@@ -58,47 +58,39 @@ function Stick({
   );
 }
 
-function HideoutArt() {
+function PrisonEscapeArt() {
   return (
     <svg viewBox="0 0 220 120" width="100%" height="100%" aria-hidden className="overflow-visible">
       <defs>
-        <linearGradient id="hzFloor" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#4AE87A" />
-          <stop offset="100%" stopColor="#1FAE52" />
+        <linearGradient id="peStone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#5A5668" />
+          <stop offset="100%" stopColor="#3A3548" />
         </linearGradient>
-        <linearGradient id="hzWall" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#5B7CFF" />
-          <stop offset="100%" stopColor="#2A3FBF" />
+        <linearGradient id="peFloor" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3E3C48" />
+          <stop offset="100%" stopColor="#2A2834" />
         </linearGradient>
       </defs>
-      {/* maze floor */}
-      <rect x="12" y="14" width="196" height="92" rx="14" fill="url(#hzFloor)" stroke="#111" strokeWidth="3.5" />
-      {/* walls */}
-      {[
-        [28, 28, 48, 18],
-        [88, 28, 22, 52],
-        [124, 28, 60, 18],
-        [28, 58, 22, 34],
-        [148, 58, 22, 34],
-        [64, 78, 70, 16],
-      ].map(([x, y, w, h], i) => (
-        <rect
-          key={i}
-          x={x}
-          y={y}
-          width={w}
-          height={h}
-          rx="6"
-          fill="url(#hzWall)"
-          stroke="#111"
-          strokeWidth="2.6"
-        />
+      <rect x="12" y="14" width="196" height="92" rx="14" fill="url(#peFloor)" stroke="#111" strokeWidth="3.5" />
+      {/* stone walls */}
+      <rect x="20" y="22" width="28" height="76" rx="4" fill="url(#peStone)" stroke="#111" strokeWidth="2" />
+      <rect x="172" y="22" width="28" height="76" rx="4" fill="url(#peStone)" stroke="#111" strokeWidth="2" />
+      <rect x="70" y="28" width="80" height="14" rx="3" fill="url(#peStone)" stroke="#111" strokeWidth="2" />
+      {/* vault */}
+      <rect x="92" y="50" width="36" height="40" rx="5" fill="#2A2E38" stroke="#111" strokeWidth="2.5" />
+      <circle cx="110" cy="74" r="8" fill="#5A6270" stroke="#111" strokeWidth="1.8" />
+      {[0, 1, 2].map((i) => (
+        <circle key={i} cx={100 + i * 10} cy="58" r="3" fill="#FFD200" stroke="#111" strokeWidth="1" />
       ))}
-      {/* glossy tops on walls */}
-      <rect x="30" y="30" width="44" height="5" rx="2" fill="#fff" opacity="0.28" />
-      <rect x="126" y="30" width="56" height="5" rx="2" fill="#fff" opacity="0.28" />
-      <Stick x={70} y={48} color="#FF3B3B" scale={0.85} pose="run" />
-      <Stick x={160} y={72} color="#0095FF" scale={0.85} pose="idle" />
+      {/* key glow */}
+      <circle cx="58" cy="70" r="10" fill="#FFD200" opacity="0.35" />
+      <circle cx="58" cy="70" r="5" fill="#FFD200" stroke="#111" strokeWidth="1.4" />
+      {/* guard beam */}
+      <polygon points="150,62 178,54 178,78" fill="#FF3B3B" opacity="0.35" />
+      <Stick x={52} y={62} color="#FF8C00" scale={0.75} pose="run" />
+      <Stick x={158} y={58} color="#1B3A6B" scale={0.75} pose="idle" />
+      {/* guard cap hint */}
+      <ellipse cx="158" cy="42" rx="9" ry="4" fill="#0D1F3A" />
     </svg>
   );
 }
@@ -255,11 +247,16 @@ export const GAME_CARD_COLORS: Record<
   GameId,
   { bg: string; bgDeep: string; accent: string; title: string }
 > = {
-  hideout: { bg: '#2ECC71', bgDeep: '#1a9c4a', accent: '#FF8C00', title: 'Hideout' },
+  prison_escape: { bg: '#5A5668', bgDeep: '#3A3548', accent: '#FF8C00', title: 'Prison Escape' },
   body_swap: { bg: '#A855F7', bgDeep: '#7C1FD4', accent: '#FF8C00', title: 'Body Swap' },
   hex_fall: { bg: '#5EC8FF', bgDeep: '#3A7AD9', accent: '#FFD200', title: 'Hex Fall' },
   bumper_brawl: { bg: '#00B4E6', bgDeep: '#0088b0', accent: '#FF8C00', title: 'Bumper Brawl' },
 };
 
 /** Mockup display order for Choose Game(s). */
-export const GAME_DISPLAY_ORDER: GameId[] = ['hideout', 'body_swap', 'hex_fall', 'bumper_brawl'];
+export const GAME_DISPLAY_ORDER: GameId[] = [
+  'prison_escape',
+  'body_swap',
+  'hex_fall',
+  'bumper_brawl',
+];

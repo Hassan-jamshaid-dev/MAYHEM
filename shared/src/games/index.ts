@@ -1,5 +1,5 @@
 export * from './hexFall';
 export * from './bumperBrawl';
-export * from './hideout';
+export * from './prisonEscape';
 export * from './bodySwap';
 export * from './scoring';

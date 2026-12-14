@@ -2,7 +2,7 @@ import {
   BODY_SWAP_DURATION_SEC,
   BUMPER_DURATION_SEC,
   HEX_FALL_DURATION_SEC,
-  HIDEOUT_DURATION_SEC,
+  PRISON_ESCAPE_DURATION_SEC,
   PLAYER_COLORS,
   QUICK_MATCH_DURATION_SEC,
   TICK_MS,
@@ -269,7 +269,7 @@ function sleep(ms: number) {
 }
 
 function offlineMatchDurationSec(gameId: GameId, mode: MatchMode): number {
-  if (gameId === 'hideout') return HIDEOUT_DURATION_SEC;
+  if (gameId === 'prison_escape') return PRISON_ESCAPE_DURATION_SEC;
   if (gameId === 'bumper_brawl') {
     return mode === 'quick' ? QUICK_MATCH_DURATION_SEC : BUMPER_DURATION_SEC;
   }

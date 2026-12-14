@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import {
   HEX_LAYER_COUNT,
   HEX_RADIUS,
-  HIDEOUT_CELL,
+  PE_CELL,
   type GameStateSnapshot,
 } from '@mayhem/shared';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../render/HexFallWorld';
 import { Sfx } from '../sfx';
 import { BodySwapWorld } from '../render/BodySwapWorld';
-import { HideoutWorld } from '../render/HideoutWorld';
+import { PrisonEscapeWorld } from '../render/PrisonEscapeWorld';
 import { BumperWorld } from '../render/BumperWorld';
 
 type Vec = { x: number; y: number };
@@ -81,9 +81,10 @@ export class MayhemGameScene extends Phaser.Scene {
   private shuffleBanner = 0;
   private bodySwapWorld = new BodySwapWorld();
   private bumperWorld = new BumperWorld();
+  private prisonEscapeWorld = new PrisonEscapeWorld();
   private swapPaired = new Set<string>();
-  private lastPingFlash = 0;
   private lastImpactTick = -1;
+  private lastPeEventTick = -1;
 
   constructor() {
     super('MayhemGame');
@@ -139,8 +140,9 @@ export class MayhemGameScene extends Phaser.Scene {
       this.swapPaired.clear();
       this.bodySwapWorld.reset();
       this.bumperWorld.reset();
-      this.lastPingFlash = 0;
+      this.prisonEscapeWorld.reset();
       this.lastImpactTick = -1;
+      this.lastPeEventTick = -1;
       this.rebuildDecor();
       this.cameras.main.setBackgroundColor(this.skyFor(state.gameId));
     }
@@ -361,7 +363,7 @@ export class MayhemGameScene extends Phaser.Scene {
         if (this.lastAlive.get(p.id) && !p.alive) {
           this.burst(ip.render.x, ip.render.y, 0xff3b3b, 16);
           this.shake = Math.max(this.shake, state.gameId === 'bumper_brawl' ? 0.14 : 0.28);
-          if (state.gameId === 'hideout') Sfx.capture();
+          if (state.gameId === 'prison_escape') Sfx.capture();
           else if (state.gameId === 'bumper_brawl') Sfx.bumperFall();
           else Sfx.vanish();
         }
@@ -407,15 +409,68 @@ export class MayhemGameScene extends Phaser.Scene {
       }
     }
 
-    if (state.gameId === 'hideout') {
-      const pings =
-        (state.entities.pings as Array<{ t: number }> | undefined) ||
-        (state.entities.ping ? [state.entities.ping as { t: number }] : []);
-      const maxT = pings.reduce((m, p) => Math.max(m, p.t ?? 0), 0);
-      if (maxT > 1.1 && this.lastPingFlash < 1.05) {
-        Sfx.ping();
+    if (state.gameId === 'prison_escape' && state.tick !== this.lastPeEventTick) {
+      const events =
+        (state.entities.events as Array<{
+          type: string;
+          playerId?: string;
+          prisonerId?: string;
+          inserted?: number;
+        }>) || [];
+      if (events.length) {
+        this.lastPeEventTick = state.tick;
+        const vault = (state.entities.vault as { x: number; y: number; inserted: number }) || {
+          x: 0,
+          y: 0,
+          inserted: 0,
+        };
+        const keys =
+          (state.entities.keys as Array<{ x: number; y: number; state: string }>) || [];
+        for (const ev of events) {
+          if (ev.type === 'key_pickup') {
+            Sfx.keyPickup();
+            const carrier = state.players.find((p) => p.id === ev.playerId);
+            if (carrier) {
+              this.prisonEscapeWorld.onKeyPickup(carrier.x, carrier.y);
+              this.burst(carrier.x, carrier.y, 0xffd200, 12);
+              this.shake = Math.max(this.shake, 0.08);
+            }
+          } else if (ev.type === 'key_insert') {
+            Sfx.keyInsert();
+            this.prisonEscapeWorld.onKeyInsert(ev.inserted ?? vault.inserted, vault.x, vault.y);
+            this.burst(vault.x, vault.y - 16, 0xffe86a, 16);
+            this.shake = Math.max(this.shake, 0.1);
+          } else if (ev.type === 'vault_unlock') {
+            Sfx.vaultUnlock();
+            this.prisonEscapeWorld.onVaultUnlock(vault.x, vault.y);
+            this.burst(vault.x, vault.y, 0x3dff7a, 24);
+            this.shake = Math.max(this.shake, 0.18);
+          } else if (ev.type === 'capture') {
+            Sfx.capture();
+            const pr = state.players.find((p) => p.id === ev.prisonerId);
+            if (pr) {
+              this.prisonEscapeWorld.onCapture(pr.x, pr.y);
+              this.burst(pr.x, pr.y, 0xff3b3b, 14);
+            }
+            this.shake = Math.max(this.shake, 0.14);
+          } else if (ev.type === 'escape') {
+            Sfx.escapeWin();
+            const escaper = state.players.find((p) => p.id === ev.playerId);
+            if (escaper) {
+              this.prisonEscapeWorld.onEscape(escaper.x, escaper.y);
+              this.burst(escaper.x, escaper.y, 0x3dff7a, 28);
+            }
+            this.shake = Math.max(this.shake, 0.22);
+          } else if (ev.type === 'keys_relocated') {
+            Sfx.keyRelocate();
+            this.prisonEscapeWorld.onKeysRelocated(keys);
+            for (const k of keys) {
+              if (k.state === 'ground') this.burst(k.x, k.y, 0xffd200, 8);
+            }
+            this.shake = Math.max(this.shake, 0.06);
+          }
+        }
       }
-      this.lastPingFlash = maxT;
     }
 
     if (state.gameId === 'bumper_brawl') {
@@ -442,11 +497,21 @@ export class MayhemGameScene extends Phaser.Scene {
     this.fx.clear();
     this.overlay.clear();
 
-    // interpolate players — Body Swap snappy follow (esp. local) cuts lag feel
+    // interpolate players — Body Swap / Prison Escape snappy follow cuts lag feel
     const isBodySwap = this.state?.gameId === 'body_swap';
+    const isPrison = this.state?.gameId === 'prison_escape';
     for (const ip of this.players.values()) {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
-      const localBoost = isBodySwap && this.localIds.has(ip.id) ? 42 : isBodySwap ? 30 : 14;
+      const localBoost =
+        isBodySwap && this.localIds.has(ip.id)
+          ? 42
+          : isBodySwap
+            ? 30
+            : isPrison && this.localIds.has(ip.id)
+              ? 38
+              : isPrison
+                ? 28
+                : 14;
       ip.render.x += (ip.target.x - ip.render.x) * Math.min(1, k * localBoost);
       ip.render.y += (ip.target.y - ip.render.y) * Math.min(1, k * localBoost);
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
@@ -454,7 +519,7 @@ export class MayhemGameScene extends Phaser.Scene {
       if (ip.hitFlash > 0) ip.hitFlash = Math.max(0, ip.hitFlash - dt);
       if (ip.alive) {
         ip.trail.push({ x: ip.render.x, y: ip.render.y });
-        const maxTrail = isBodySwap ? 4 : 8;
+        const maxTrail = isBodySwap ? 4 : isPrison ? 6 : 8;
         if (ip.trail.length > maxTrail) ip.trail.shift();
       }
     }
@@ -480,7 +545,7 @@ export class MayhemGameScene extends Phaser.Scene {
       const amp =
         this.state?.gameId === 'body_swap' || this.state?.gameId === 'bumper_brawl'
           ? 4
-          : this.state?.gameId === 'hideout'
+          : this.state?.gameId === 'prison_escape'
             ? 8
             : 14;
       this.cameras.main.setScroll(
@@ -505,8 +570,8 @@ export class MayhemGameScene extends Phaser.Scene {
       case 'bumper_brawl':
         this.drawBumper(cx, cy);
         break;
-      case 'hideout':
-        this.drawHideout(cx, cy);
+      case 'prison_escape':
+        this.drawPrisonEscape(cx, cy);
         break;
       case 'body_swap':
         this.drawBodySwap(cx, cy);
@@ -527,8 +592,8 @@ export class MayhemGameScene extends Phaser.Scene {
         return '#5EC8FF';
       case 'bumper_brawl':
         return '#FF9F1A';
-      case 'hideout':
-        return '#1A2A6C';
+      case 'prison_escape':
+        return '#1A1528';
       case 'body_swap':
         return '#4A9EF5';
       default:
@@ -542,10 +607,10 @@ export class MayhemGameScene extends Phaser.Scene {
       HexFallWorld.drawSky(g, w, h, this.timeAcc);
       return;
     }
-    // Body Swap / Hideout / Bumper draw their own backdrops.
+    // Body Swap / Prison Escape / Bumper draw their own backdrops.
     if (
       this.state!.gameId === 'body_swap' ||
-      this.state!.gameId === 'hideout' ||
+      this.state!.gameId === 'prison_escape' ||
       this.state!.gameId === 'bumper_brawl'
     ) {
       return;
@@ -591,13 +656,14 @@ export class MayhemGameScene extends Phaser.Scene {
     if (this.state.gameId === 'hex_fall' || this.state.gameId === 'bumper_brawl') {
       return { ox: cx, oy: cy };
     }
-    if (this.state.gameId === 'hideout') {
+    if (this.state.gameId === 'prison_escape') {
       const grid = (this.state.entities.grid as number[][]) || [];
       const rows = grid.length;
       const cols = grid[0]?.length || 0;
       return {
-        ox: cx - (cols * HIDEOUT_CELL) / 2,
-        oy: cy - (rows * HIDEOUT_CELL) / 2,
+        ox: cx - (cols * PE_CELL) / 2,
+        // Match PrisonEscapeWorld elevated camera offset
+        oy: cy - (rows * PE_CELL) / 2 - 6,
       };
     }
     if (this.state.gameId === 'body_swap') {
@@ -684,7 +750,7 @@ export class MayhemGameScene extends Phaser.Scene {
     const arcade =
       this.state?.gameId === 'body_swap' ||
       this.state?.gameId === 'hex_fall' ||
-      this.state?.gameId === 'hideout' ||
+      this.state?.gameId === 'prison_escape' ||
       this.state?.gameId === 'bumper_brawl';
     let t = this.labels.get(id);
     if (!t) {
@@ -840,56 +906,61 @@ export class MayhemGameScene extends Phaser.Scene {
     });
   }
 
-  private drawHideout(cx: number, cy: number) {
+  private drawPrisonEscape(cx: number, cy: number) {
     const grid = (this.state!.entities.grid as number[][]) || [];
-    const vision = (this.state!.entities.vision as { runner: number; seeker: number }) || {
-      runner: 130,
-      seeker: 210,
-    };
-    const headstart = (this.state!.entities.headstartLeft as number) || 0;
-    const pings =
-      (this.state!.entities.pings as Array<{ x: number; y: number; radius: number; t: number }>) ||
-      (this.state!.entities.ping
-        ? [this.state!.entities.ping as { x: number; y: number; radius: number; t: number }]
-        : []);
-    const local =
-      [...this.players.values()].find((p) => this.localIds.has(p.id)) ||
-      [...this.players.values()][0] ||
-      null;
+    const keys =
+      (this.state!.entities.keys as Array<{
+        id: string;
+        x: number;
+        y: number;
+        state: string;
+        carrierId?: string;
+      }>) || [];
+    const vault = (this.state!.entities.vault as {
+      x: number;
+      y: number;
+      inserted: number;
+      unlocked: boolean;
+    }) || { x: 0, y: 0, inserted: 0, unlocked: false };
+    const exits =
+      (this.state!.entities.exits as Array<{ x: number; y: number; r: number }>) || [];
+    const beams =
+      (this.state!.entities.beams as Array<{
+        guardId: string;
+        x: number;
+        y: number;
+        angle: number;
+        length: number;
+        halfWidth: number;
+      }>) || [];
+    const captures =
+      (this.state!.entities.captures as Array<{
+        prisonerId: string;
+        guardId: string;
+        progress: number;
+      }>) || [];
 
-    // Prefer a local runner for fog when offline (all ids local) so fog is demoable
-    let fogLocal = local;
-    if (this.localIds.size > 1) {
-      const runner = [...this.players.values()].find(
-        (p) => this.localIds.has(p.id) && p.role === 'runner' && p.alive
-      );
-      const seeker = [...this.players.values()].find(
-        (p) => this.localIds.has(p.id) && p.role === 'seeker' && p.alive
-      );
-      // Online: only one local. Offline splits: show fog from first local seat's perspective (P1).
-      fogLocal = local || runner || seeker;
-    }
-
-    HideoutWorld.drawSky(this.bg, this.scale.width, this.scale.height, this.timeAcc);
-    HideoutWorld.draw({
+    const dt = Math.min(0.05, this.game.loop.delta / 1000);
+    this.prisonEscapeWorld.drawSky(this.bg, this.scale.width, this.scale.height, this.timeAcc);
+    this.prisonEscapeWorld.draw({
       graphics: this.graphics,
       fx: this.fx,
       overlay: this.overlay,
       bg: this.bg,
       time: this.timeAcc,
+      dt,
       width: this.scale.width,
       height: this.scale.height,
       cx,
       cy,
       grid,
-      vision,
-      headstart,
-      pings,
+      keys,
+      vault,
+      exits,
+      beams,
+      captures,
       players: [...this.players.values()],
       localIds: this.localIds,
-      localPlayer: fogLocal
-        ? { id: fogLocal.id, role: fogLocal.role, render: fogLocal.render }
-        : null,
       ensureLabel: (id, name, x, y) => this.ensureLabel(id, name, x, y),
       hideUnusedLabels: (active) => this.hideUnusedLabels(active),
       drawTrails: (ip, ox, oy) => this.drawTrails(ip, ox, oy),

@@ -253,7 +253,7 @@ export const Sfx = {
     setTimeout(() => noiseBurst(0.08, 0.03, 140), 50);
   },
 
-  /** Hideout */
+  /** Prison Escape */
   ping: () => {
     tone(520, 0.06, 'sine', 0.03, 400);
     setTimeout(() => tone(380, 0.1, 'triangle', 0.028, 200), 40);
@@ -262,6 +262,28 @@ export const Sfx = {
     tone(200, 0.08, 'sawtooth', 0.045, 70);
     setTimeout(() => tone(140, 0.12, 'triangle', 0.04, 50), 50);
     setTimeout(() => noiseBurst(0.1, 0.035, 220), 30);
+  },
+  keyPickup: () => {
+    tone(660, 0.05, 'sine', 0.035, 900);
+    setTimeout(() => tone(880, 0.07, 'triangle', 0.03), 40);
+  },
+  keyInsert: () => {
+    tone(320, 0.05, 'square', 0.03, 180);
+    setTimeout(() => tone(240, 0.08, 'triangle', 0.035, 100), 45);
+  },
+  vaultUnlock: () => {
+    tone(180, 0.1, 'sawtooth', 0.04, 90);
+    setTimeout(() => tone(420, 0.08, 'sine', 0.04, 600), 70);
+    setTimeout(() => tone(720, 0.1, 'triangle', 0.035), 140);
+  },
+  keyRelocate: () => {
+    tone(400, 0.04, 'sine', 0.025, 500);
+    setTimeout(() => tone(300, 0.05, 'triangle', 0.02), 50);
+  },
+  escapeWin: () => {
+    tone(520, 0.06, 'sine', 0.04, 700);
+    setTimeout(() => tone(660, 0.07, 'sine', 0.04), 60);
+    setTimeout(() => tone(880, 0.1, 'triangle', 0.04), 120);
   },
 
   /** Bumper Brawl */

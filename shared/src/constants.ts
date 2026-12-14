@@ -20,7 +20,7 @@ export const COINS_PARTICIPATION = 5;
 
 export const PLAYER_COLORS = ['#0095FF', '#FFD200', '#FF3B3B', '#2ED33C'] as const;
 
-export const GAME_IDS: GameId[] = ['hex_fall', 'bumper_brawl', 'hideout', 'body_swap'];
+export const GAME_IDS: GameId[] = ['hex_fall', 'bumper_brawl', 'prison_escape', 'body_swap'];
 
 export const GAME_META: Record<
   GameId,
@@ -38,11 +38,11 @@ export const GAME_META: Record<
     description: 'Slippery bumper cars — knock rivals off the arena!',
     color: '#0095FF',
   },
-  hideout: {
-    name: 'HIDEOUT',
-    shortName: 'Hideout',
-    description: '1 seeker vs runners — head start, cover, approximate pings!',
-    color: '#2ED33C',
+  prison_escape: {
+    name: 'PRISON ESCAPE',
+    shortName: 'Prison Escape',
+    description: 'Keys, vault, escape! Prisoners vs guards with scan beams.',
+    color: '#FF8C00',
   },
   body_swap: {
     name: 'BODY SWAP',
@@ -54,9 +54,9 @@ export const GAME_META: Record<
 
 export const TOURNAMENT_POINTS = [4, 3, 2, 1];
 
-export const HIDEOUT_HEADSTART_SEC = 10;
-export const HIDEOUT_DURATION_SEC = 120;
-export const HIDEOUT_PING_INTERVAL_SEC = 5;
+export const PRISON_ESCAPE_DURATION_SEC = 120;
+/** @deprecated Tournament history shim — prefer PRISON_ESCAPE_DURATION_SEC */
+export const HIDEOUT_DURATION_SEC = PRISON_ESCAPE_DURATION_SEC;
 
 export const BODY_SWAP_COOLDOWN_SEC = 6;
 export const BODY_SWAP_DURATION_SEC = 90;
