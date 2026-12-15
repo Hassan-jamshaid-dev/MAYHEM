@@ -84,21 +84,25 @@ export default function ShopPage() {
 
   return (
     <ScreenShell confetti={22}>
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 py-8">
+      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-3 py-5 sm:px-4 sm:py-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl border-[3px] border-black bg-mayhem-yellow text-white shadow-chunky-sm">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl border-[3px] border-black bg-mayhem-yellow text-white shadow-chunky-sm sm:h-12 sm:w-12">
               <IconCart size={24} />
             </span>
-            <h2 className="font-display text-4xl font-bold text-white text-outline">Shop</h2>
+            <h2 className="font-display text-3xl font-bold text-white text-outline sm:text-4xl">
+              Shop
+            </h2>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="status-pill flex items-center gap-2 px-4 py-2 font-display font-bold">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="status-pill flex items-center gap-2 px-3 py-2 font-display font-bold sm:px-4">
               <IconCoin size={22} />
               {profile.coins}
             </div>
             <Link to="/">
-              <ChunkyButton variant="white">← Home</ChunkyButton>
+              <ChunkyButton variant="white" className="min-h-[44px]">
+                ← Home
+              </ChunkyButton>
             </Link>
           </div>
         </div>
@@ -108,6 +112,7 @@ export default function ShopPage() {
             <ChunkyButton
               key={t}
               size="sm"
+              className="min-h-[44px] capitalize"
               variant={tab === t ? 'purple' : 'white'}
               onClick={() => setTab(t)}
             >
@@ -129,7 +134,7 @@ export default function ShopPage() {
             return (
               <div
                 key={item.id}
-                className="panel-arcade p-4 transition duration-150 hover:-translate-y-0.5"
+                className="panel-arcade p-4 transition duration-150 active:translate-y-0.5 [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-0.5"
               >
                 <div className="mb-3 flex h-20 items-center justify-center rounded-2xl border-[3px] border-black/10 bg-gradient-to-b from-mayhem-sky/50 to-mayhem-purple/20">
                   {item.type === 'color' ? (

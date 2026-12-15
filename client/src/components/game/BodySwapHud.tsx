@@ -47,7 +47,7 @@ export default function BodySwapHud({
   const swapReady = !!primary?.alive && cd <= 0.05;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
+    <div className="pointer-events-none absolute inset-0 z-20 p-2 pb-28 sm:p-3 sm:pb-3 landscape:pb-24">
       {/* Compact title — left, doesn't crowd arena */}
       <div className="absolute left-2 top-2 flex max-w-[min(100%,280px)] items-center gap-2 overflow-hidden rounded-[18px] border-[3px] border-black bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C] px-2.5 py-1.5 shadow-[0_5px_0_0_rgba(0,0,0,0.4),inset_0_0_0_2px_rgba(255,210,0,0.3)] sm:left-3 sm:top-3 sm:px-3 sm:py-2">
         <span className="pointer-events-none absolute inset-x-2 top-1 h-[48%] rounded-[12px] bg-gradient-to-b from-white/28 to-transparent" />
@@ -151,7 +151,7 @@ export default function BodySwapHud({
 
       {/* Swap ability indicator — bottom center */}
       {primary?.alive && (
-        <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 sm:bottom-3">
+        <div className="absolute bottom-28 left-1/2 flex -translate-x-1/2 items-center gap-2 sm:bottom-3 landscape:bottom-24">
           <div
             className={`relative flex items-center gap-2 overflow-hidden rounded-full border-[3px] border-black px-3 py-1.5 shadow-[0_4px_0_0_rgba(0,0,0,0.4),inset_0_0_0_2px_rgba(255,210,0,0.25)] ${
               swapReady
@@ -196,7 +196,7 @@ export default function BodySwapHud({
       )}
 
       {/* Self-only true identity */}
-      <div className="absolute bottom-2 left-2 flex flex-col gap-1 sm:bottom-3 sm:left-3">
+      <div className="absolute bottom-28 left-2 flex flex-col gap-1 sm:bottom-3 sm:left-3 landscape:bottom-24">
         {identityLocal.map((p) => {
           const trueHex = p.trueColor || p.color;
           const name = colorName(trueHex);
@@ -230,7 +230,7 @@ export default function BodySwapHud({
       </div>
 
       {/* Paint legend */}
-      <div className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full border-[2.5px] border-black bg-[#2A0B5C]/75 px-2 py-1 shadow-[0_2px_0_0_rgba(0,0,0,0.35)] sm:bottom-3 sm:right-3">
+      <div className="absolute bottom-28 right-2 flex items-center gap-1 rounded-full border-[2.5px] border-black bg-[#2A0B5C]/75 px-2 py-1 shadow-[0_2px_0_0_rgba(0,0,0,0.35)] sm:bottom-3 sm:right-3 landscape:bottom-24">
         <span className="font-display text-[9px] font-bold text-[#FFE86A] text-outline">PAINT</span>
         {PLAYER_COLORS.map((c) => (
           <span

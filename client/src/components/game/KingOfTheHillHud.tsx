@@ -27,7 +27,7 @@ export default function KingOfTheHillHud({ state }: { state: GameStateSnapshot }
   const onHill = new Set((state.entities.onHill as string[]) || []);
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
+    <div className="pointer-events-none absolute inset-0 z-20 p-2 pb-28 sm:p-3 sm:pb-3 landscape:pb-24">
       {/* Live Scores — top left */}
       <div className="absolute left-2 top-2 overflow-hidden rounded-[16px] border-[3px] border-black bg-gradient-to-b from-[#4A4A55] via-[#2E2E38] to-[#1A1A22] px-3 py-2 shadow-[0_5px_0_0_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(255,210,0,0.2)] sm:left-3 sm:top-3">
         <span className="pointer-events-none absolute inset-x-2 top-1 h-[40%] rounded-[10px] bg-gradient-to-b from-white/18 to-transparent" />

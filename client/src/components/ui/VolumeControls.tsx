@@ -35,7 +35,7 @@ export default function VolumeControls({
           max={100}
           value={Math.round(sfx * 100)}
           aria-label="Sound effects volume"
-          className="h-2 w-full cursor-pointer accent-[#FFD200]"
+          className="h-3 w-full min-h-[24px] cursor-pointer accent-[#FFD200] touch-manipulation sm:h-2 sm:min-h-0"
           onChange={(e) => {
             const v = Number(e.target.value) / 100;
             setSfx(v);
@@ -53,7 +53,7 @@ export default function VolumeControls({
           max={100}
           value={Math.round(music * 100)}
           aria-label="Music volume"
-          className="h-2 w-full cursor-pointer accent-[#3DBFFF]"
+          className="h-3 w-full min-h-[24px] cursor-pointer accent-[#3DBFFF] touch-manipulation sm:h-2 sm:min-h-0"
           onChange={(e) => {
             const v = Number(e.target.value) / 100;
             setMusic(v);

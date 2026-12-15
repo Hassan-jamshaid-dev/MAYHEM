@@ -62,12 +62,12 @@ export default function ResultsPage() {
 
   return (
     <ScreenShell confetti={56} intensity="full">
-      <div className="flex flex-1 flex-col items-center px-4 py-6 sm:py-8">
-        <div className="panel-arcade relative w-full max-w-2xl overflow-hidden p-5 text-center sm:p-8">
-          <div className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-[#FFD200]/25 blur-2xl" />
-          <div className="pointer-events-none absolute -left-10 bottom-0 h-40 w-40 rounded-full bg-[#8e2de2]/20 blur-2xl" />
+      <div className="flex flex-1 flex-col items-center px-3 py-5 sm:px-4 sm:py-8">
+        <div className="panel-arcade relative w-full max-w-2xl overflow-hidden p-4 text-center sm:p-8">
+          <div className="pointer-events-none absolute -right-8 -top-10 hidden h-36 w-36 rounded-full bg-[#FFD200]/25 blur-2xl sm:block" />
+          <div className="pointer-events-none absolute -left-10 bottom-0 hidden h-40 w-40 rounded-full bg-[#8e2de2]/20 blur-2xl sm:block" />
 
-          <h2 className="relative font-display text-3xl font-bold text-mayhem-navy sm:text-4xl">
+          <h2 className="relative font-display text-2xl font-bold text-mayhem-navy sm:text-4xl">
             {summary.mode === 'tournament' ? 'Tournament Results' : 'Results'}
           </h2>
           <p className="relative mt-1 font-display text-lg font-bold text-mayhem-purple">
@@ -78,15 +78,17 @@ export default function ResultsPage() {
           </p>
 
           {/* Stickman Party podium: L→R by score, highest left */}
-          <div className="relative mt-6 flex items-end justify-center gap-2 sm:gap-4">
+          <div className="relative mt-5 flex items-end justify-center gap-1.5 sm:mt-6 sm:gap-4">
             {podiumPlayers.map((s, i) => {
               const slot = PODIUM[i] || PODIUM[PODIUM.length - 1];
               const color = colorFor(s.guestId, s.place);
               const isFirst = i === 0;
+              const stickSize = Math.round(slot.size * 0.78);
+              const podiumH = Math.round(slot.height * 0.82);
               return (
                 <div
                   key={s.guestId}
-                  className="relative flex w-[22%] min-w-[72px] max-w-[120px] flex-col items-center"
+                  className="relative flex w-[23%] min-w-[64px] max-w-[120px] flex-col items-center sm:min-w-[72px]"
                   style={{ animationDelay: slot.delay }}
                 >
                   <div
@@ -97,13 +99,13 @@ export default function ResultsPage() {
                     <Stickman
                       color={color}
                       pose={isFirst ? 'cheer' : slot.pose}
-                      size={slot.size}
+                      size={stickSize}
                       showCrown={isFirst}
                       delay={slot.delay}
                     />
                   </div>
                   <div
-                    className={`relative flex w-full flex-col items-center justify-end rounded-t-[14px] border-[3.5px] border-black px-1 pb-2 pt-3 shadow-[0_5px_0_0_rgba(0,0,0,0.25)] ${
+                    className={`relative flex w-full flex-col items-center justify-end rounded-t-[14px] border-[3.5px] border-black px-1 pb-2 pt-3 shadow-[0_5px_0_0_rgba(0,0,0,0.25)] sm:border-[3.5px] ${
                       isFirst
                         ? 'bg-gradient-to-b from-[#FFE86A] to-[#FFD200]'
                         : i === 1
@@ -112,7 +114,7 @@ export default function ResultsPage() {
                             ? 'bg-gradient-to-b from-[#F3C9A0] to-[#D89A06]'
                             : 'bg-gradient-to-b from-[#DCE8FF] to-[#A8BEE0]'
                     }`}
-                    style={{ height: slot.height }}
+                    style={{ height: podiumH }}
                   >
                     {isFirst && (
                       <span className="pointer-events-none absolute inset-x-1 top-1 h-[40%] rounded-t-[10px] bg-gradient-to-b from-white/50 to-transparent" />

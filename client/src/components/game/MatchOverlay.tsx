@@ -49,7 +49,7 @@ export default function MatchOverlay({
         <div className="absolute inset-0 flex items-center justify-center bg-black/25">
           <span
             key={countdown}
-            className="animate-btn-pop font-display text-8xl font-bold text-white text-outline sm:text-9xl"
+            className="animate-btn-pop font-display text-7xl font-bold text-white text-outline sm:text-9xl"
           >
             {countdown}
           </span>
@@ -58,14 +58,14 @@ export default function MatchOverlay({
 
       {goFlash && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="animate-btn-pop font-display text-7xl font-bold text-[#FFE86A] text-outline sm:text-8xl">
+          <span className="animate-btn-pop font-display text-6xl font-bold text-[#FFE86A] text-outline sm:text-8xl">
             GO!
           </span>
         </div>
       )}
 
-      {/* Top-center toasts — keep clear of Prison Escape objective pill at bottom */}
-      <div className="absolute top-20 left-1/2 flex w-[min(92%,420px)] -translate-x-1/2 flex-col items-center gap-2 sm:top-24">
+      {/* Top-center toasts — keep clear of HUD + volume chrome */}
+      <div className="absolute left-1/2 top-14 flex w-[min(92%,420px)] -translate-x-1/2 flex-col items-center gap-2 sm:top-24">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -78,8 +78,8 @@ export default function MatchOverlay({
       </div>
 
       {intermission && !ending && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1a0a40]/72 px-4">
-          <div className="animate-panel-in w-full max-w-md rounded-[28px] border-[4px] border-black bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C] p-5 text-center shadow-[0_10px_0_0_rgba(0,0,0,0.45)] sm:p-6">
+        <div className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto bg-[#1a0a40]/72 px-3 py-4 sm:px-4">
+          <div className="animate-panel-in my-auto w-full max-w-md rounded-[28px] border-[4px] border-black bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C] p-4 text-center shadow-[0_10px_0_0_rgba(0,0,0,0.45)] sm:p-6">
             <div className="font-display text-sm font-bold uppercase tracking-widest text-[#FFE86A] text-outline">
               Round complete
             </div>
@@ -108,6 +108,7 @@ export default function MatchOverlay({
               <ChunkyButton
                 variant="yellow"
                 size="lg"
+                className="min-h-[52px] min-w-[180px]"
                 onClick={() => onContinue?.()}
               >
                 Continue

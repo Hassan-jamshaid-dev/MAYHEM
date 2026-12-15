@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
 }
 
 const KEY_HINTS = [
-  'WASD · Space',
+  'WASD · Space · Touch',
   'Arrows · Enter',
   'IJKL · U',
   'Numpad · 0',
@@ -208,12 +208,12 @@ export default function LobbyPage() {
 
   return (
     <ScreenShell confetti={16} intensity="soft">
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-10 pt-6 sm:px-8">
+      <div className="relative flex flex-1 flex-col items-center px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 sm:px-8">
         <BackButton to="/games" />
 
-        <div className="mb-2 mt-1 flex animate-panel-in flex-col items-center">
+        <div className="mb-2 mt-1 flex animate-panel-in flex-col items-center px-10">
           <SetupLogo />
-          <h2 className="mt-4 font-display text-[1.65rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
+          <h2 className="mt-4 font-display text-[1.45rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
             Ready?
           </h2>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">

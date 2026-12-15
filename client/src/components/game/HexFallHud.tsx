@@ -15,7 +15,7 @@ export default function HexFallHud({ state }: { state: GameStateSnapshot }) {
   const urgent = state.timeLeft <= 15;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
+    <div className="pointer-events-none absolute inset-0 z-20 p-2 pb-28 sm:p-3 sm:pb-3 landscape:pb-24">
       {/* Title banner — top left, purple/gold chrome */}
       <div className="absolute left-2 top-2 flex max-w-[min(100%,360px)] items-center gap-2.5 overflow-hidden rounded-[22px] border-[3.5px] border-black bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C] px-3 py-2 shadow-[0_6px_0_0_rgba(0,0,0,0.4),inset_0_0_0_2px_rgba(255,210,0,0.35)] sm:left-3 sm:top-3 sm:gap-3 sm:px-4 sm:py-2.5">
         <span className="pointer-events-none absolute inset-x-2 top-1.5 h-[48%] rounded-[14px] bg-gradient-to-b from-white/30 to-transparent" />

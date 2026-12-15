@@ -10,12 +10,23 @@
   --mayhem-red: #ff3b3b;
   --mayhem-sky: #5ec8ff;
   --mayhem-navy: #162a6b;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+html {
+  height: 100%;
+  height: -webkit-fill-available;
 }
 
 html,
 body,
 #root {
   min-height: 100%;
+  min-height: 100dvh;
+  min-height: -webkit-fill-available;
   height: 100%;
 }
 
@@ -23,8 +34,16 @@ body {
   margin: 0;
   font-family: 'Nunito', system-ui, sans-serif;
   overflow-x: hidden;
+  overscroll-behavior: none;
   background: linear-gradient(180deg, #7ad4ff 0%, #5ec8ff 42%, #3ba8f5 100%);
   color: #162a6b;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+#root {
+  isolation: isolate;
 }
 
 @layer components {
@@ -36,6 +55,39 @@ body {
       #4bb8f5 72%,
       #3aa0ea 100%
     );
+  }
+
+  .safe-pad {
+    padding-top: max(0.75rem, var(--safe-top));
+    padding-right: max(0.75rem, var(--safe-right));
+    padding-bottom: max(0.75rem, var(--safe-bottom));
+    padding-left: max(0.75rem, var(--safe-left));
+  }
+
+  .safe-pad-x {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
+  }
+
+  .safe-pad-y {
+    padding-top: max(0.75rem, var(--safe-top));
+    padding-bottom: max(0.75rem, var(--safe-bottom));
+  }
+
+  .play-surface {
+    touch-action: none;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .play-surface canvas {
+    touch-action: none;
+  }
+
+  .hit-target {
+    min-height: 44px;
+    min-width: 44px;
   }
 
   .cloud {
@@ -54,6 +106,8 @@ body {
       border-[3.5px] border-black font-display font-bold uppercase tracking-wide
       shadow-chunky transition-[transform,box-shadow,filter] duration-150 select-none;
     isolation: isolate;
+    min-height: 44px;
+    touch-action: manipulation;
   }
 
   .chunky-btn-sheen {
@@ -66,8 +120,11 @@ body {
     z-index: 0;
   }
 
-  .chunky-btn:hover:not(:disabled) {
-    @apply -translate-y-1 brightness-105;
+  /* Hover lift only when a real hover device is present */
+  @media (hover: hover) and (pointer: fine) {
+    .chunky-btn:hover:not(:disabled) {
+      @apply -translate-y-1 brightness-105;
+    }
   }
 
   .chunky-btn:active:not(:disabled) {
@@ -79,8 +136,14 @@ body {
   }
 
   .panel-arcade {
-    @apply rounded-[22px] border-[3.5px] border-black bg-white/90 shadow-chunky backdrop-blur-md;
+    @apply rounded-[22px] border-[3.5px] border-black bg-white/90 shadow-chunky;
     animation: panelIn 0.45s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .panel-arcade {
+      @apply backdrop-blur-md;
+    }
   }
 
   .status-pill {
@@ -126,11 +189,13 @@ body {
       0 0 28px rgba(255, 255, 255, 0.55);
   }
 
-  .mode-card-featured:hover > span:last-of-type {
-    box-shadow:
-      0 8px 0 0 rgba(0, 0, 0, 0.28),
-      0 0 0 5px rgba(255, 255, 255, 1),
-      0 0 34px rgba(255, 255, 255, 0.7);
+  @media (hover: hover) and (pointer: fine) {
+    .mode-card-featured:hover > span:last-of-type {
+      box-shadow:
+        0 8px 0 0 rgba(0, 0, 0, 0.28),
+        0 0 0 5px rgba(255, 255, 255, 1),
+        0 0 34px rgba(255, 255, 255, 0.7);
+    }
   }
 
   /* Number of Players gold selection chrome */
@@ -202,8 +267,36 @@ body {
 a {
   text-decoration: none;
   color: inherit;
+  touch-action: manipulation;
+}
+
+button,
+[role='button'] {
+  touch-action: manipulation;
 }
 
 ::selection {
   background: rgba(142, 45, 226, 0.35);
+}
+
+/* Reduce expensive effects on coarse / low-power phones */
+@media (pointer: coarse) {
+  .panel-arcade {
+    backdrop-filter: none;
+  }
+
+  .confetti-piece {
+    animation-duration: 1.4s !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-piece,
+  .animate-bob,
+  .animate-wiggle,
+  .animate-float,
+  .animate-cloud-drift,
+  .animate-cloud-drift-slow {
+    animation: none !important;
+  }
 }

@@ -5,9 +5,18 @@
  * keyup / tab hide (then rebuilt via keydown incl. repeat, and Phaser
  * isDown re-assert each frame). Capture-phase listeners so canvas focus
  * cannot starve us. Attaches eagerly on import — do not wait for React.
+ *
+ * Touch / virtual controls write into the same Set via pressVirtualKey /
+ * setVirtualMoveKeys so LocalMatchHost + HexFall poll paths stay identical.
  */
 
 const held = new Set<string>();
+
+/** Codes held exclusively by the virtual stick (replaced each update). */
+const virtualMove = new Set<string>();
+
+/** Refcounts for virtual action buttons (multi-touch safe). */
+const virtualButtons = new Map<string, number>();
 
 let attached = false;
 
@@ -49,6 +58,17 @@ export const TRACKED_CODES = [
   'Numpad8',
 ] as const;
 
+/** P1 seat move codes — what the on-screen stick drives. */
+export const VIRTUAL_MOVE_CODES = {
+  up: 'KeyW',
+  down: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+} as const;
+
+export const VIRTUAL_ACTION = 'Space';
+export const VIRTUAL_ACTION2 = 'KeyF';
+
 function onDown(e: KeyboardEvent) {
   // ALWAYS add first — including e.repeat — so blur/clear races recover while held.
   held.add(e.code);
@@ -60,9 +80,19 @@ function onUp(e: KeyboardEvent) {
   held.delete(e.code);
 }
 
+function clearAllVirtual() {
+  for (const code of virtualMove) held.delete(code);
+  virtualMove.clear();
+  for (const code of virtualButtons.keys()) held.delete(code);
+  virtualButtons.clear();
+}
+
 function onVisibility() {
   // Backgrounded tabs can miss keyup — clear so we never leave stuck trues.
-  if (document.visibilityState === 'hidden') held.clear();
+  if (document.visibilityState === 'hidden') {
+    held.clear();
+    clearAllVirtual();
+  }
 }
 
 function attach() {
@@ -73,7 +103,7 @@ function attach() {
   document.addEventListener('visibilitychange', onVisibility);
 }
 
-/** Live Set mutated by keydown/keyup. Safe to poll every sim tick / frame. */
+/** Live Set mutated by keydown/keyup + virtual controls. Safe to poll every sim tick. */
 export function getHeldKeys(): Set<string> {
   attach();
   return held;
@@ -110,6 +140,49 @@ export function retainHeldKeys(): void {
  */
 export function releaseHeldKeys(): void {
   // keep listeners for the lifetime of the page
+}
+
+/**
+ * Replace virtual stick direction keys (WASD). Pass empty to release all.
+ * Same held-key semantics as keyboard — LocalMatchHost polls continuously.
+ */
+export function setVirtualMoveKeys(activeCodes: readonly string[]): void {
+  attach();
+  const next = new Set(activeCodes);
+  for (const code of virtualMove) {
+    if (!next.has(code)) {
+      held.delete(code);
+      virtualMove.delete(code);
+    }
+  }
+  for (const code of next) {
+    held.add(code);
+    virtualMove.add(code);
+  }
+}
+
+/** Press/release a virtual action button with refcounting (multi-touch safe). */
+export function setVirtualButton(code: string, down: boolean): void {
+  attach();
+  const prev = virtualButtons.get(code) || 0;
+  if (down) {
+    virtualButtons.set(code, prev + 1);
+    held.add(code);
+    return;
+  }
+  const next = prev - 1;
+  if (next <= 0) {
+    virtualButtons.delete(code);
+    held.delete(code);
+  } else {
+    virtualButtons.set(code, next);
+  }
+}
+
+/** Release every virtual stick / button code (pointer cancel, unmount). */
+export function clearVirtualKeys(): void {
+  attach();
+  clearAllVirtual();
 }
 
 // Eager attach — LocalMatchHost can poll before PlayPage mounts.

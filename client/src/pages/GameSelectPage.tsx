@@ -99,13 +99,13 @@ export default function GameSelectPage() {
 
   return (
     <ScreenShell confetti={12} intensity="soft">
-      <div className="relative flex flex-1 flex-col items-center px-3 pb-8 pt-5 sm:px-6">
+      <div className="relative flex flex-1 flex-col items-center px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5 sm:px-6">
         <BackButton to={backTo} />
 
-        <div className="mb-5 mt-1 flex w-full max-w-3xl animate-panel-in flex-col items-center gap-1 sm:flex-row sm:items-end sm:justify-between sm:px-14">
+        <div className="mb-4 mt-1 flex w-full max-w-3xl animate-panel-in flex-col items-center gap-1 px-10 sm:mb-5 sm:flex-row sm:items-end sm:justify-between sm:px-14">
           <SetupLogo className="sm:scale-90" />
           <div className="text-center sm:text-right">
-            <h2 className="font-display text-[1.65rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
+            <h2 className="font-display text-[1.45rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
               Choose Game{isTournament ? '(s)' : ''}
             </h2>
             <p className="mt-1 text-sm font-bold text-white/90 text-outline sm:text-base">
@@ -166,7 +166,7 @@ export default function GameSelectPage() {
                     e.preventDefault();
                     decrementGame(id);
                   }}
-                  className="relative z-10 flex min-h-[100px] w-full items-stretch overflow-hidden rounded-[24px] border-[4px] border-black shadow-[0_7px_0_0_rgba(0,0,0,0.28)] transition duration-200 group-hover:-translate-y-1 group-hover:brightness-105 group-active:translate-y-1 group-active:shadow-[0_2px_0_0_rgba(0,0,0,0.28)] sm:min-h-[112px]"
+                  className="relative z-10 flex min-h-[100px] w-full items-stretch overflow-hidden rounded-[24px] border-[4px] border-black shadow-[0_7px_0_0_rgba(0,0,0,0.28)] transition duration-200 group-active:translate-y-1 group-active:shadow-[0_2px_0_0_rgba(0,0,0,0.28)] sm:min-h-[112px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:group-hover:brightness-105"
                   style={{
                     background: `linear-gradient(180deg, ${colors.bg} 0%, ${colors.bgDeep} 100%)`,
                   }}
@@ -289,7 +289,7 @@ export default function GameSelectPage() {
 
         {isTournament && (
           <p className="mt-3 text-center text-xs font-bold text-white/80 text-outline sm:text-sm">
-            Click to add · − or right-click to remove · need exactly {rounds}
+            Tap to add · − to remove · need exactly {rounds}
           </p>
         )}
 

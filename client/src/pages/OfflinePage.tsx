@@ -29,7 +29,7 @@ export default function OfflinePage() {
             Offline Play
           </h2>
           <p className="mt-2 max-w-md text-center text-sm font-bold text-white/90 text-outline sm:text-base">
-            Same-device multiplayer — up to 4 players on one keyboard.
+            Same-device multiplayer — phones use an on-screen stick for P1; keyboards still drive all seats.
           </p>
         </div>
 
@@ -38,7 +38,7 @@ export default function OfflinePage() {
             <div
               key={c.label}
               style={{ animationDelay: `${0.05 + i * 0.06}s` }}
-              className="animate-btn-pop relative overflow-hidden rounded-[22px] border-[4px] border-black shadow-[0_6px_0_0_rgba(0,0,0,0.28)]"
+              className="animate-btn-pop relative min-h-[56px] overflow-hidden rounded-[22px] border-[4px] border-black shadow-[0_6px_0_0_rgba(0,0,0,0.28)]"
             >
               <div
                 className="absolute inset-0"
@@ -51,19 +51,20 @@ export default function OfflinePage() {
                 <span className="font-display text-2xl font-bold text-white text-outline">
                   {c.label}
                 </span>
-                <span className="text-right text-sm font-bold text-white text-outline sm:text-base">
-                  {c.keys}
+                <span className="text-right text-sm font-bold leading-snug text-white text-outline sm:text-base">
+                  {c.label === 'P1' ? `${c.keys} · Touch stick` : c.keys}
                 </span>
               </div>
             </div>
           ))}
         </div>
 
-        <div className="mt-8 flex items-center gap-2 sm:gap-3">
+        <div className="mt-8 flex w-full max-w-lg items-center justify-center gap-2 sm:gap-3">
           <BurstAccent side="left" />
           <ChunkyButton
             variant="yellow"
             size="xl"
+            className="min-w-[200px] flex-1 sm:flex-none"
             onClick={() => {
               Sfx.click();
               setSession({

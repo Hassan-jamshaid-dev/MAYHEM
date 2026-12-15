@@ -10,10 +10,12 @@ import PrisonEscapeHud from '../components/game/PrisonEscapeHud';
 import BumperHud from '../components/game/BumperHud';
 import KingOfTheHillHud from '../components/game/KingOfTheHillHud';
 import MatchOverlay, { type IntermissionStanding } from '../components/game/MatchOverlay';
+import TouchControls from '../components/game/TouchControls';
 import HexFall3D from '../game/hexfall3d/HexFall3D';
 import PhaserGame from '../game/PhaserGame';
 import { AudioSettings, Sfx } from '../game/sfx';
 import { useKeyboardInput, useKeySet } from '../hooks/useKeyboardInput';
+import { usePreferTouchControls } from '../hooks/usePreferTouchControls';
 import { useMatch } from '../state/MatchContext';
 import { matchBridge } from './LobbyPage';
 
@@ -22,6 +24,9 @@ type Toast = { id: number; text: string; color?: string };
 export default function PlayPage() {
   const navigate = useNavigate();
   const { session, patchSession } = useMatch();
+  const preferTouch = usePreferTouchControls();
+  const [forceTouch, setForceTouch] = useState(false);
+  const showTouch = preferTouch || forceTouch;
   const [state, setState] = useState<GameStateSnapshot | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [goFlash, setGoFlash] = useState(false);
@@ -52,11 +57,12 @@ export default function PlayPage() {
     return matchBridge.sessionId ? [matchBridge.sessionId] : [];
   }, [session?.playMode]);
 
-  const isHexFall = (state?.gameId ?? session?.gameId) === 'hex_fall';
-  const isBodySwap = (state?.gameId ?? session?.gameId) === 'body_swap';
-  const isPrisonEscape = (state?.gameId ?? session?.gameId) === 'prison_escape';
-  const isBumper = (state?.gameId ?? session?.gameId) === 'bumper_brawl';
-  const isKoth = (state?.gameId ?? session?.gameId) === 'king_of_the_hill';
+  const activeGameId = state?.gameId ?? session?.gameId;
+  const isHexFall = activeGameId === 'hex_fall';
+  const isBodySwap = activeGameId === 'body_swap';
+  const isPrisonEscape = activeGameId === 'prison_escape';
+  const isBumper = activeGameId === 'bumper_brawl';
+  const isKoth = activeGameId === 'king_of_the_hill';
   const isArcadeHud = isHexFall || isBodySwap || isPrisonEscape || isBumper || isKoth;
 
   const pushToast = (text: string, color?: string) => {
@@ -270,7 +276,7 @@ export default function PlayPage() {
 
   if (!session) {
     return (
-      <div className="relative flex min-h-full items-center justify-center overflow-hidden">
+      <div className="relative flex min-h-full min-h-[100dvh] items-center justify-center overflow-hidden safe-pad">
         <ArcadeBackground intensity="soft" />
         <Link to="/" className="relative z-10">
           <ChunkyButton>Home</ChunkyButton>
@@ -279,88 +285,104 @@ export default function PlayPage() {
     );
   }
 
+  const hintText = showTouch
+    ? isHexFall
+      ? 'Touch: stick moves P1 · bots / other seats use AI or keyboard'
+      : 'Touch: stick = move (P1) · red = action'
+    : session.playMode === 'offline'
+      ? isBumper
+        ? 'Steer ←→ · Accel/Reverse ↑↓ · Brake Space/Enter'
+        : isKoth
+          ? 'P1 WASD+Space dash · P2 Arrows+Enter · Hold the hill!'
+          : isPrisonEscape
+            ? 'P1 WASD+Space · P2 Arrows+Enter · Interact picks/inserts keys'
+            : 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
+      : isBumper
+        ? 'Steer: A/D or ←→ · Accel/Reverse: W/S · Brake: Space / E'
+        : isKoth
+          ? 'Move: WASD / Arrows · Dash/Bump: Space / E'
+          : isPrisonEscape
+            ? 'Move: WASD / Arrows · Interact (keys/vault): Space / E'
+            : 'Move: WASD / Arrows · Action: Space / E';
+
   return (
-    <div
-      className={`relative flex min-h-full flex-col overflow-hidden ${
-        isArcadeHud ? 'px-2 py-2 sm:px-3 sm:py-3' : 'px-3 py-4'
-      }`}
-    >
+    <div className="relative flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden safe-pad-y">
       <ArcadeBackground intensity="soft" />
 
-      {!isArcadeHud && (
-        <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
-          <h2 className="mayhem-logo-text font-display text-2xl font-bold leading-none tracking-tight">
+      <div className="relative z-10 flex shrink-0 items-start justify-between gap-2 px-2 pt-1 sm:px-3">
+        {!isArcadeHud ? (
+          <h2 className="mayhem-logo-text font-display text-xl font-bold leading-none tracking-tight sm:text-2xl">
             MAYHEM
           </h2>
-          <div className="status-pill px-3 py-1 font-display text-sm font-bold">
-            Offline
-          </div>
-        </div>
-      )}
-
-      <div className="relative z-10 flex flex-1 items-center justify-center">
-        <div
-          className={`relative w-full overflow-hidden ${
-            isArcadeHud ? 'max-w-5xl rounded-[26px]' : 'max-w-4xl rounded-[22px]'
-          }`}
-        >
-          {isHexFall ? (
-            <HexFall3D
-              state={state}
-              localPlayerIds={localIds}
-              overviewCamera={session.playMode === 'offline'}
-            />
-          ) : (
-            <PhaserGame state={state} localPlayerIds={localIds} />
-          )}
-          {isHexFall && state && <HexFallHud state={state} />}
-          {isBodySwap && state && <BodySwapHud state={state} localPlayerIds={localIds} />}
-          {isPrisonEscape && state && (
-            <PrisonEscapeHud state={state} localPlayerIds={localIds} />
-          )}
-          {isBumper && state && <BumperHud state={state} />}
-          {isKoth && state && <KingOfTheHillHud state={state} />}
-          <MatchOverlay
-            countdown={countdown}
-            toasts={toasts}
-            winnerName={winnerName}
-            winnerColor={winnerColor}
-            ending={ending}
-            goFlash={goFlash}
-            intermission={intermission}
-            intermissionStandings={intermissionStandings}
-            intermissionRoundLabel={intermissionRoundLabel}
-            onContinue={handleContinue}
-          />
-          <div className="absolute bottom-2 right-2 z-40 sm:bottom-3 sm:right-3">
-            <VolumeControls compact />
-          </div>
-        </div>
-        {roundBanner && !isArcadeHud && (
-          <div className="pointer-events-none absolute left-0 right-0 top-4 z-30 flex justify-center">
-            <span className="animate-panel-in rounded-xl border-[3.5px] border-black bg-mayhem-yellow px-4 py-2 font-display text-lg font-bold text-black shadow-chunky">
-              {roundBanner}
-            </span>
-          </div>
+        ) : (
+          <div className="min-w-0 flex-1" />
         )}
+        <div className="flex flex-col items-end gap-1.5">
+          {!preferTouch && (
+            <button
+              type="button"
+              className="hit-target rounded-xl border-[3px] border-black bg-[#2A0B5C]/90 px-3 py-1.5 font-display text-[11px] font-bold uppercase text-white text-outline shadow-chunky-sm active:translate-y-0.5"
+              onClick={() => setForceTouch((v) => !v)}
+            >
+              {forceTouch ? 'Hide pad' : 'Touch pad'}
+            </button>
+          )}
+          <VolumeControls compact className="max-w-[148px] sm:max-w-none" />
+        </div>
       </div>
 
-      <p className="relative z-10 mt-2 text-center text-sm font-bold text-white text-outline sm:mt-3">
-        {session.playMode === 'offline'
-          ? isBumper
-            ? 'Steer ←→ · Accel/Reverse ↑↓ · Brake Space/Enter'
-            : isKoth
-              ? 'P1 WASD+Space dash · P2 Arrows+Enter · Hold the hill!'
-              : isPrisonEscape
-                ? 'P1 WASD+Space · P2 Arrows+Enter · Interact picks/inserts keys'
-                : 'P1 WASD+Space · P2 Arrows+Enter · P3 IJKL+U · P4 Numpad'
-          : isBumper
-            ? 'Steer: A/D or ←→ · Accel/Reverse: W/S · Brake: Space / E'
-            : isKoth
-              ? 'Move: WASD / Arrows · Dash/Bump: Space / E'
-              : isPrisonEscape
-                ? 'Move: WASD / Arrows · Interact (keys/vault): Space / E'
-                : 'Move: WASD / Arrows · Action: Space / E'}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col px-1.5 pb-1 sm:px-3 sm:pb-2">
+        <div
+          className={`relative mx-auto min-h-0 w-full flex-1 overflow-hidden ${
+            isArcadeHud ? 'max-w-5xl' : 'max-w-4xl'
+          }`}
+        >
+          {/* Playfield fills remaining viewport — portrait + landscape */}
+          <div className="relative h-full min-h-[220px] w-full sm:min-h-[280px]">
+            {isHexFall ? (
+              <HexFall3D
+                state={state}
+                localPlayerIds={localIds}
+                overviewCamera={session.playMode === 'offline'}
+              />
+            ) : (
+              <PhaserGame state={state} localPlayerIds={localIds} />
+            )}
+            {isHexFall && state && <HexFallHud state={state} />}
+            {isBodySwap && state && <BodySwapHud state={state} localPlayerIds={localIds} />}
+            {isPrisonEscape && state && (
+              <PrisonEscapeHud state={state} localPlayerIds={localIds} />
+            )}
+            {isBumper && state && <BumperHud state={state} />}
+            {isKoth && state && <KingOfTheHillHud state={state} />}
+            <MatchOverlay
+              countdown={countdown}
+              toasts={toasts}
+              winnerName={winnerName}
+              winnerColor={winnerColor}
+              ending={ending}
+              goFlash={goFlash}
+              intermission={intermission}
+              intermissionStandings={intermissionStandings}
+              intermissionRoundLabel={intermissionRoundLabel}
+              onContinue={handleContinue}
+            />
+            {showTouch && !intermission && !ending && (
+              <TouchControls gameId={activeGameId} force={forceTouch} />
+            )}
+          </div>
+          {roundBanner && !isArcadeHud && (
+            <div className="pointer-events-none absolute left-0 right-0 top-3 z-30 flex justify-center px-2">
+              <span className="animate-panel-in rounded-xl border-[3.5px] border-black bg-mayhem-yellow px-3 py-1.5 text-center font-display text-base font-bold text-black shadow-chunky sm:px-4 sm:py-2 sm:text-lg">
+                {roundBanner}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <p className="relative z-10 shrink-0 px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] text-center text-[11px] font-bold leading-snug text-white text-outline sm:mt-1 sm:text-sm">
+        {hintText}
       </p>
     </div>
   );

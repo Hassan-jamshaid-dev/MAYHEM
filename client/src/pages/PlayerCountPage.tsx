@@ -36,12 +36,12 @@ export default function PlayerCountPage() {
 
   return (
     <ScreenShell confetti={12} intensity="soft">
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-10 pt-6 sm:px-8">
+      <div className="relative flex flex-1 flex-col items-center px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 sm:px-8">
         <BackButton to="/mode" />
 
-        <div className="mb-2 mt-1 flex animate-panel-in flex-col items-center">
+        <div className="mb-2 mt-1 flex animate-panel-in flex-col items-center px-10">
           <SetupLogo />
-          <h2 className="mt-4 font-display text-[1.65rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
+          <h2 className="mt-4 text-center font-display text-[1.45rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
             Number of Players
           </h2>
         </div>
@@ -55,7 +55,7 @@ export default function PlayerCountPage() {
                 type="button"
                 onClick={() => patchSession({ playerCount: n })}
                 style={{ animationDelay: `${0.05 + i * 0.06}s` }}
-                className={`player-count-btn group relative animate-btn-pop flex min-h-[118px] flex-col items-center justify-center gap-0.5 rounded-[26px] border-[4px] border-black bg-gradient-to-b from-[#4B3AFF] to-[#2A1A7A] p-3 shadow-[0_7px_0_0_rgba(0,0,0,0.32)] transition duration-200 hover:-translate-y-1 hover:brightness-105 active:translate-y-1 active:shadow-[0_2px_0_0_rgba(0,0,0,0.32)] sm:min-h-[148px] ${
+                className={`player-count-btn group relative animate-btn-pop flex min-h-[118px] flex-col items-center justify-center gap-0.5 rounded-[26px] border-[4px] border-black bg-gradient-to-b from-[#4B3AFF] to-[#2A1A7A] p-3 shadow-[0_7px_0_0_rgba(0,0,0,0.32)] transition duration-200 active:translate-y-1 active:shadow-[0_2px_0_0_rgba(0,0,0,0.32)] sm:min-h-[148px] [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:brightness-105 ${
                   active ? 'player-count-btn--active' : ''
                 }`}
               >

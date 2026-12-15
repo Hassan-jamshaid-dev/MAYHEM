@@ -26,6 +26,7 @@ export default function HexFall3D({
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HexFallScene | null>(null);
   const rafRef = useRef<number>(0);
+  const pausedRef = useRef(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -40,24 +41,33 @@ export default function HexFall3D({
     let alive = true;
     const loop = () => {
       if (!alive) return;
-      scene.tick();
+      if (!pausedRef.current) scene.tick();
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
 
     const onResize = () => {
       const rect = host.getBoundingClientRect();
-      const w = Math.max(320, Math.floor(rect.width));
-      const h = Math.max(240, Math.floor(w * (height / width)));
+      const w = Math.max(280, Math.floor(rect.width));
+      const h = Math.max(200, Math.floor(rect.height || w * (height / width)));
       scene.resize(w, h);
     };
     onResize();
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
+    window.addEventListener('orientationchange', onResize);
+
+    const onVis = () => {
+      pausedRef.current = document.visibilityState === 'hidden';
+      if (!pausedRef.current) onResize();
+    };
+    document.addEventListener('visibilitychange', onVis);
 
     return () => {
       alive = false;
       cancelAnimationFrame(rafRef.current);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('orientationchange', onResize);
       ro.disconnect();
       scene.dispose();
       sceneRef.current = null;
@@ -83,7 +93,7 @@ export default function HexFall3D({
   return (
     <div
       ref={hostRef}
-      className="mx-auto aspect-[16/10] w-full overflow-hidden rounded-[26px] border-[3.5px] border-black bg-[#5EC8FF] shadow-chunky"
+      className="play-surface absolute inset-0 mx-auto h-full w-full overflow-hidden rounded-[18px] border-[3.5px] border-black bg-[#5EC8FF] shadow-chunky sm:rounded-[26px]"
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>

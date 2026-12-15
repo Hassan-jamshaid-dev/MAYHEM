@@ -14,7 +14,7 @@ export default function BumperHud({ state }: { state: GameStateSnapshot }) {
   const urgent = state.timeLeft <= 15;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
+    <div className="pointer-events-none absolute inset-0 z-20 p-2 pb-28 sm:p-3 sm:pb-3 landscape:pb-24">
       <div className="absolute left-2 top-2 flex max-w-[min(100%,320px)] items-center gap-2 overflow-hidden rounded-[18px] border-[3px] border-black bg-gradient-to-b from-[#3DB8FF] via-[#0095FF] to-[#0066CC] px-2.5 py-1.5 shadow-[0_5px_0_0_rgba(0,0,0,0.4),inset_0_0_0_2px_rgba(255,210,0,0.28)] sm:left-3 sm:top-3 sm:px-3 sm:py-2">
         <span className="pointer-events-none absolute inset-x-2 top-1 h-[48%] rounded-[12px] bg-gradient-to-b from-white/28 to-transparent" />
         <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border-[2.5px] border-black bg-gradient-to-b from-[#FFE86A] to-[#FFB800] shadow-[0_2px_0_0_rgba(0,0,0,0.35)]">

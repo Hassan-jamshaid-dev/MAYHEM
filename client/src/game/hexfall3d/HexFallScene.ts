@@ -39,7 +39,17 @@ const PLAYER_Y_LIFT = TILE_THICKNESS * 0.5 + 3.5;
 const MAX_TILES = 800;
 const MAX_FALLING = 18;
 const MAX_PARTICLES = 28;
-const PIXEL_RATIO_CAP = 1.25;
+/** Cap DPR aggressively on phones — Hex Fall is fill-rate heavy. */
+function pixelRatioCap(): number {
+  if (typeof window === 'undefined') return 1.25;
+  const dpr = window.devicePixelRatio || 1;
+  const coarse =
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(hover: none)').matches ||
+    window.innerWidth < 768;
+  if (coarse) return Math.min(dpr, 1);
+  return Math.min(dpr, 1.25);
+}
 
 type TileSnap = {
   key: string;
@@ -169,7 +179,7 @@ export class HexFallScene {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP));
+    this.renderer.setPixelRatio(pixelRatioCap());
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -295,9 +305,9 @@ export class HexFallScene {
   resize(width: number, height: number) {
     this.width = width;
     this.height = height;
-    this.camera.aspect = width / height;
+    this.camera.aspect = width / Math.max(height, 1);
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP));
+    this.renderer.setPixelRatio(pixelRatioCap());
     this.renderer.setSize(width, height, false);
   }
 

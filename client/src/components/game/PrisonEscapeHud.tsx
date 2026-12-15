@@ -39,7 +39,7 @@ export default function PrisonEscapeHud({
   );
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
+    <div className="pointer-events-none absolute inset-0 z-20 p-2 pb-28 sm:p-3 sm:pb-3 landscape:pb-24">
       {/* Prisoners — top left */}
       <div className="absolute left-2 top-2 flex items-center gap-2 overflow-hidden rounded-[18px] border-[3px] border-black/85 bg-[#1a2744]/88 px-2.5 py-1.5 shadow-[0_4px_0_0_rgba(0,0,0,0.4)] backdrop-blur-sm sm:left-3 sm:top-3 sm:px-3">
         <div className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-black bg-gradient-to-b from-[#FFB347] to-[#FF8C00] shadow-[inset_0_2px_0_rgba(255,255,255,0.35)]">
@@ -118,7 +118,7 @@ export default function PrisonEscapeHud({
       </div>
 
       {/* Objective — bottom center */}
-      <div className="absolute bottom-3 left-1/2 w-[min(92%,420px)] -translate-x-1/2 overflow-hidden rounded-[18px] border-[3px] border-black/75 bg-[#1a2744]/90 px-4 py-2 text-center shadow-[0_4px_0_0_rgba(0,0,0,0.4)] backdrop-blur-sm sm:bottom-4">
+      <div className="absolute bottom-28 left-1/2 w-[min(92%,360px)] -translate-x-1/2 overflow-hidden rounded-[18px] border-[3px] border-black/75 bg-[#1a2744]/90 px-3 py-2 text-center shadow-[0_4px_0_0_rgba(0,0,0,0.4)] sm:bottom-4 sm:w-[min(92%,420px)] sm:px-4 landscape:bottom-24">
         <span className="font-display text-[13px] font-bold text-white text-outline sm:text-[15px]">
           {parts.before}
           {parts.highlight && (

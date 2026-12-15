@@ -47,17 +47,17 @@ export default function ModeSelectPage() {
 
   return (
     <ScreenShell confetti={14} intensity="soft">
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-10 pt-6 sm:px-8">
+      <div className="relative flex flex-1 flex-col items-center px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 sm:px-8">
         <BackButton to={backTo} />
 
-        <div className="mb-1 mt-1 flex animate-panel-in flex-col items-center">
+        <div className="mb-1 mt-1 flex animate-panel-in flex-col items-center px-8">
           <SetupLogo />
-          <h2 className="mt-4 font-display text-[1.65rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
+          <h2 className="mt-4 text-center font-display text-[1.5rem] font-bold tracking-wide text-white text-outline sm:text-3xl">
             Choose Mode
           </h2>
         </div>
 
-        <div className="mt-7 grid w-full max-w-[720px] grid-cols-1 gap-5 sm:mt-8 sm:grid-cols-2 sm:gap-7">
+        <div className="mt-6 grid w-full max-w-[720px] grid-cols-1 gap-4 sm:mt-8 sm:grid-cols-2 sm:gap-7">
           <ModeCard
             tone="blue"
             title="Quick Match"
@@ -113,7 +113,7 @@ function ModeCard({
       type="button"
       onClick={onClick}
       style={{ animationDelay: delay }}
-      className={`group relative animate-btn-pop flex min-h-[300px] flex-col rounded-[30px] sm:min-h-[360px] ${
+      className={`group relative animate-btn-pop flex min-h-[260px] flex-col rounded-[30px] touch-manipulation sm:min-h-[360px] ${
         featured ? 'mode-card-featured' : ''
       }`}
     >
@@ -125,7 +125,7 @@ function ModeCard({
 
       {/* face */}
       <span
-        className={`relative z-10 flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-[30px] border-[4px] border-black bg-gradient-to-b ${gradient} shadow-[0_8px_0_0_rgba(0,0,0,0.28)] transition duration-200 group-hover:-translate-y-1.5 group-hover:brightness-105 group-active:translate-y-1 group-active:shadow-[0_3px_0_0_rgba(0,0,0,0.28)] sm:min-h-[360px]`}
+        className={`relative z-10 flex min-h-[260px] flex-1 flex-col overflow-hidden rounded-[30px] border-[4px] border-black bg-gradient-to-b ${gradient} shadow-[0_8px_0_0_rgba(0,0,0,0.28)] transition duration-200 group-active:translate-y-1 group-active:shadow-[0_3px_0_0_rgba(0,0,0,0.28)] sm:min-h-[360px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-1.5 [@media(hover:hover)_and_(pointer:fine)]:group-hover:brightness-105`}
       >
         {/* glossy top sheen */}
         <span className="pointer-events-none absolute inset-x-3 top-3 h-[42%] rounded-[24px] bg-gradient-to-b from-white/45 to-transparent" />
