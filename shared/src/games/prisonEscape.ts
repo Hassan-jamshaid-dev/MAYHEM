@@ -16,10 +16,11 @@ export const PE_VAULT_INSERT_RADIUS = 42;
 /** Legacy interact radius (manual insert fallback). */
 export const PE_INTERACT_RADIUS = 38;
 
-/** Forward scan beam — readable cone, fair 1.2s catch window. */
-export const PE_BEAM_LENGTH = 93;
-export const PE_BEAM_HALF_WIDTH = 13.5;
-export const PE_CAPTURE_TIME_SEC = 1.2;
+/** Forward scan beam — longer ×1.5, wider ×2; instant kill on first frame in beam. */
+export const PE_BEAM_LENGTH = 139.5;
+export const PE_BEAM_HALF_WIDTH = 27;
+/** 0 = catch on first frame inside beam (no charge bar). */
+export const PE_CAPTURE_TIME_SEC = 0;
 
 export const PE_PRISONER_COLOR = '#FF8C00';
 export const PE_GUARD_COLOR = '#1B3A6B';
@@ -76,7 +77,7 @@ export function cellToWorld(col: number, row: number): Vec2 {
 /**
  * Handcrafted compact prison:
  * - left orange prisoner zone, right blue guard zone
- * - central vault pad, exits top/bottom center
+ * - central vault pad, single EXIT at bottom center
  * - corridors + crates, not a sealed maze
  */
 export function buildPrisonLayout(): number[][] {
@@ -85,7 +86,7 @@ export function buildPrisonLayout(): number[][] {
   // prettier-ignore
   const rows = [
     '#####################',
-    '#BB..E....#....E..BB#',
+    '#BB.......#.......BB#',
     '#.##.###..#..###.##.#',
     '#.#...............#.#',
     '#B#.##...###...##.#B#',
@@ -95,9 +96,9 @@ export function buildPrisonLayout(): number[][] {
     '#B#.##...###...##.#B#',
     '#.#...............#.#',
     '#.##.###..#..###.##.#',
-    '#BB..E....#....E..BB#',
+    '#BB.......#.......BB#',
     '#.####.........####.#',
-    '#...................#',
+    '#.........E.........#',
     '#####################',
   ];
 
@@ -201,10 +202,7 @@ export function peExitPads(grid: number[][]): Array<{ x: number; y: number; r: n
     }
   }
   if (!pads.length) {
-    pads.push(
-      { ...cellToWorld(1, 1), r: PE_CELL * 0.7 },
-      { ...cellToWorld(1, PE_ROWS - 2), r: PE_CELL * 0.7 }
-    );
+    pads.push({ ...cellToWorld(10, PE_ROWS - 2), r: PE_CELL * 0.7 });
   }
   return pads;
 }

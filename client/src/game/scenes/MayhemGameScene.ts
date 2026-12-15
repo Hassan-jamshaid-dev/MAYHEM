@@ -1,8 +1,12 @@
 import Phaser from 'phaser';
 import {
+  BODY_SWAP_SPEED,
   HEX_LAYER_COUNT,
   HEX_RADIUS,
+  KOTH_MAX_SPEED,
   PE_CELL,
+  PE_GUARD_SPEED,
+  PE_PRISONER_SPEED,
   type GameStateSnapshot,
 } from '@mayhem/shared';
 import {
@@ -14,6 +18,8 @@ import { BodySwapWorld } from '../render/BodySwapWorld';
 import { PrisonEscapeWorld } from '../render/PrisonEscapeWorld';
 import { BumperWorld } from '../render/BumperWorld';
 import { KingOfTheHillWorld } from '../render/KingOfTheHillWorld';
+import { getHeldKeys, retainHeldKeys, syncHeldFromPhaser } from '../../hooks/heldKeys';
+import { moveDirFromHeld } from '../../hooks/useKeyboardInput';
 
 type Vec = { x: number; y: number };
 
@@ -89,12 +95,15 @@ export class MayhemGameScene extends Phaser.Scene {
   private lastPeEventTick = -1;
   private lastKothFallTick = -1;
   private lastKothScoreTick = -1;
+  /** Phaser Key objects for dual-source hold (isDown each frame). */
+  private phaserKeyByCode = new Map<string, Phaser.Input.Keyboard.Key>();
 
   constructor() {
     super('MayhemGame');
   }
 
   create() {
+    retainHeldKeys();
     this.bg = this.add.graphics().setDepth(0);
     this.graphics = this.add.graphics().setDepth(2);
     this.fx = this.add.graphics().setDepth(8);
@@ -111,6 +120,71 @@ export class MayhemGameScene extends Phaser.Scene {
       .setDepth(30);
     this.cameras.main.setBackgroundColor('#5EC8FF');
     this.rebuildDecor();
+    this.bindPhaserKeys();
+  }
+
+  private bindPhaserKeys() {
+    const kb = this.input.keyboard;
+    if (!kb) return;
+    const codes: Array<[string, number]> = [
+      ['KeyW', Phaser.Input.Keyboard.KeyCodes.W],
+      ['KeyA', Phaser.Input.Keyboard.KeyCodes.A],
+      ['KeyS', Phaser.Input.Keyboard.KeyCodes.S],
+      ['KeyD', Phaser.Input.Keyboard.KeyCodes.D],
+      ['KeyE', Phaser.Input.Keyboard.KeyCodes.E],
+      ['KeyF', Phaser.Input.Keyboard.KeyCodes.F],
+      ['KeyI', Phaser.Input.Keyboard.KeyCodes.I],
+      ['KeyJ', Phaser.Input.Keyboard.KeyCodes.J],
+      ['KeyK', Phaser.Input.Keyboard.KeyCodes.K],
+      ['KeyL', Phaser.Input.Keyboard.KeyCodes.L],
+      ['KeyU', Phaser.Input.Keyboard.KeyCodes.U],
+      ['KeyO', Phaser.Input.Keyboard.KeyCodes.O],
+      ['ArrowUp', Phaser.Input.Keyboard.KeyCodes.UP],
+      ['ArrowDown', Phaser.Input.Keyboard.KeyCodes.DOWN],
+      ['ArrowLeft', Phaser.Input.Keyboard.KeyCodes.LEFT],
+      ['ArrowRight', Phaser.Input.Keyboard.KeyCodes.RIGHT],
+      ['Enter', Phaser.Input.Keyboard.KeyCodes.ENTER],
+      ['Space', Phaser.Input.Keyboard.KeyCodes.SPACE],
+      ['ShiftLeft', Phaser.Input.Keyboard.KeyCodes.SHIFT],
+      ['Numpad0', Phaser.Input.Keyboard.KeyCodes.NUMPAD_ZERO],
+      ['Numpad1', Phaser.Input.Keyboard.KeyCodes.NUMPAD_ONE],
+      ['Numpad4', Phaser.Input.Keyboard.KeyCodes.NUMPAD_FOUR],
+      ['Numpad5', Phaser.Input.Keyboard.KeyCodes.NUMPAD_FIVE],
+      ['Numpad6', Phaser.Input.Keyboard.KeyCodes.NUMPAD_SIX],
+      ['Numpad8', Phaser.Input.Keyboard.KeyCodes.NUMPAD_EIGHT],
+    ];
+    for (const [code, keyCode] of codes) {
+      this.phaserKeyByCode.set(code, kb.addKey(keyCode, false));
+    }
+  }
+
+  private syncPhaserHeld() {
+    if (this.phaserKeyByCode.size === 0) this.bindPhaserKeys();
+    syncHeldFromPhaser((code) => this.phaserKeyByCode.get(code)?.isDown === true);
+  }
+
+  /** Predict local render from held keys between 20Hz authority ticks. */
+  private predictLocal(ip: InterpPlayer, dt: number) {
+    if (!this.state || this.state.phase !== 'playing' || !ip.alive) return;
+    if (!this.localIds.has(ip.id)) return;
+    const held = getHeldKeys();
+    const { dx, dy } = moveDirFromHeld(ip.id, held);
+    if (!dx && !dy) return;
+    const speed = this.localMoveSpeed(ip);
+    if (speed <= 0) return;
+    ip.render.x += dx * speed * dt;
+    ip.render.y += dy * speed * dt;
+  }
+
+  private localMoveSpeed(ip: InterpPlayer): number {
+    const gid = this.state?.gameId;
+    if (gid === 'body_swap') return BODY_SWAP_SPEED;
+    if (gid === 'prison_escape') {
+      return ip.role === 'guard' ? PE_GUARD_SPEED : PE_PRISONER_SPEED;
+    }
+    if (gid === 'king_of_the_hill') return KOTH_MAX_SPEED;
+    // Bumper uses facing+throttle — don't translate-predict WASD as world axes
+    return 0;
   }
 
   private rebuildDecor() {
@@ -332,10 +406,13 @@ export class MayhemGameScene extends Phaser.Scene {
 
         ip.prev = { ...ip.target };
         ip.target = { x: p.x, y: p.y };
-        // Prison Escape local: snap render to authority so held-key motion never looks sticky/laggy
-        if (state.gameId === 'prison_escape' && this.localIds.has(p.id)) {
-          ip.render.x = p.x;
-          ip.render.y = p.y;
+        // Large authority jumps (swap / respawn / capture): hard-snap local render
+        if (this.localIds.has(p.id)) {
+          const jump = Math.hypot(ip.render.x - p.x, ip.render.y - p.y);
+          if (jump > 80) {
+            ip.render.x = p.x;
+            ip.render.y = p.y;
+          }
         }
         ip.displayName = p.displayName;
         // Outer color may shuffle — flash when painted look changes.
@@ -548,41 +625,47 @@ export class MayhemGameScene extends Phaser.Scene {
     this.timeAcc += dt;
     if (!this.state) return;
 
+    // Dual source: window held Set + Phaser isDown every frame
+    this.syncPhaserHeld();
+
     this.bg.clear();
     this.graphics.clear();
     this.fx.clear();
     this.overlay.clear();
 
-    // interpolate players — Body Swap / Prison Escape snappy follow cuts lag feel
+    // Local: soft-correct to authority then predict from held keys (smooth 60fps hold).
+    // Remote: exponential follow.
     const isBodySwap = this.state?.gameId === 'body_swap';
     const isPrison = this.state?.gameId === 'prison_escape';
     const isKoth = this.state?.gameId === 'king_of_the_hill';
+    const isBumper = this.state?.gameId === 'bumper_brawl';
     for (const ip of this.players.values()) {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
       const isLocal = this.localIds.has(ip.id);
-      const localBoost =
-        isBodySwap && isLocal
-          ? 42
-          : isBodySwap
-            ? 30
-            : isPrison && isLocal
-              ? 90
-              : isPrison
-                ? 55
-                : isKoth
-                  ? 22
-                  : 14;
-      // Prison Escape: hard-snap local + snappy remote (held-key chase must feel instant)
-      const follow = Math.min(
-        1,
-        isPrison
-          ? isLocal
-            ? 1
-            : Math.max(k * localBoost, dt * 36)
-          : k * localBoost
-      );
-      ip.render.x += (ip.target.x - ip.render.x) * follow;
-      ip.render.y += (ip.target.y - ip.render.y) * follow;
+      const remoteBoost = isBodySwap
+        ? 30
+        : isPrison
+          ? 55
+          : isKoth
+            ? 28
+            : isBumper
+              ? 26
+              : 16;
+      if (isLocal) {
+        // Soft reconcile when we client-predict; hard-snap when prediction N/A (e.g. bumper)
+        const canPredict = this.localMoveSpeed(ip) > 0;
+        const corr = canPredict ? Math.min(1, dt * 14) : 1;
+        ip.render.x += (ip.target.x - ip.render.x) * corr;
+        ip.render.y += (ip.target.y - ip.render.y) * corr;
+        if (canPredict) this.predictLocal(ip, dt);
+      } else {
+        const follow = Math.min(
+          1,
+          isPrison ? Math.max(k * remoteBoost, dt * 36) : k * remoteBoost
+        );
+        ip.render.x += (ip.target.x - ip.render.x) * follow;
+        ip.render.y += (ip.target.y - ip.render.y) * follow;
+      }
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 7);
       ip.squash += (1 - ip.squash) * Math.min(1, dt * 8);
       if (ip.hitFlash > 0) ip.hitFlash = Math.max(0, ip.hitFlash - dt);

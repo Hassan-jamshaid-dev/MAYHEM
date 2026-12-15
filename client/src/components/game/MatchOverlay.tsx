@@ -1,9 +1,19 @@
 import type { GameStateSnapshot } from '@mayhem/shared';
+import Stickman from '../ui/Stickman';
+import ChunkyButton from '../ui/ChunkyButton';
 
 type Toast = { id: number; text: string; color?: string };
 
+export type IntermissionStanding = {
+  guestId: string;
+  displayName: string;
+  color: string;
+  score: number;
+};
+
 /**
- * Shared match chrome: countdown GO!, elim toasts, winner celebration, end flash.
+ * Shared match chrome: countdown GO!, elim toasts, winner celebration, end flash,
+ * and tournament between-round intermission with running totals + Continue.
  */
 export default function MatchOverlay({
   countdown,
@@ -12,6 +22,10 @@ export default function MatchOverlay({
   winnerColor,
   ending,
   goFlash,
+  intermission,
+  intermissionStandings,
+  intermissionRoundLabel,
+  onContinue,
 }: {
   countdown: number | null;
   toasts: Toast[];
@@ -20,9 +34,17 @@ export default function MatchOverlay({
   ending: boolean;
   goFlash: boolean;
   state?: GameStateSnapshot | null;
+  intermission?: boolean;
+  intermissionStandings?: IntermissionStanding[];
+  intermissionRoundLabel?: string;
+  onContinue?: () => void;
 }) {
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+    <div
+      className={`absolute inset-0 z-30 overflow-hidden ${
+        intermission ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
+    >
       {countdown !== null && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/25">
           <span
@@ -42,7 +64,8 @@ export default function MatchOverlay({
         </div>
       )}
 
-      <div className="absolute bottom-16 left-1/2 flex w-[min(92%,420px)] -translate-x-1/2 flex-col items-center gap-2 sm:bottom-20">
+      {/* Top-center toasts — keep clear of Prison Escape objective pill at bottom */}
+      <div className="absolute top-20 left-1/2 flex w-[min(92%,420px)] -translate-x-1/2 flex-col items-center gap-2 sm:top-24">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -53,6 +76,46 @@ export default function MatchOverlay({
           </div>
         ))}
       </div>
+
+      {intermission && !ending && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1a0a40]/72 px-4">
+          <div className="animate-panel-in w-full max-w-md rounded-[28px] border-[4px] border-black bg-gradient-to-b from-[#6B3AB5] via-[#4A1F8E] to-[#2A0B5C] p-5 text-center shadow-[0_10px_0_0_rgba(0,0,0,0.45)] sm:p-6">
+            <div className="font-display text-sm font-bold uppercase tracking-widest text-[#FFE86A] text-outline">
+              Round complete
+            </div>
+            {intermissionRoundLabel && (
+              <div className="mt-1 font-display text-xl font-bold text-white text-outline">
+                {intermissionRoundLabel}
+              </div>
+            )}
+            <div className="mt-4 space-y-2 text-left">
+              {(intermissionStandings || []).map((s, i) => (
+                <div
+                  key={s.guestId}
+                  className="flex items-center gap-3 rounded-xl border-[3px] border-black bg-white/95 px-3 py-2 shadow-chunky-sm"
+                >
+                  <Stickman color={s.color} pose={i === 0 ? 'cheer' : 'idle'} size={36} showCrown={i === 0} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-display text-sm font-bold text-mayhem-navy">
+                      #{i + 1} {s.displayName}
+                    </div>
+                  </div>
+                  <div className="font-display text-lg font-bold text-mayhem-navy">{s.score}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-5 flex justify-center">
+              <ChunkyButton
+                variant="yellow"
+                size="lg"
+                onClick={() => onContinue?.()}
+              >
+                Continue
+              </ChunkyButton>
+            </div>
+          </div>
+        </div>
+      )}
 
       {winnerName && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-[#2A0B5C]/55 via-transparent to-[#2A0B5C]/7">

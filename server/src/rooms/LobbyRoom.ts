@@ -139,6 +139,11 @@ export class LobbyRoom extends Room {
       });
     });
 
+    this.onMessage(ClientMsg.CONTINUE_ROUND, (client) => {
+      if (!this.isHost(client)) return;
+      this.match?.continueAfterRound();
+    });
+
     this.onMessage(ClientMsg.REMATCH, (client) => {
       if (!this.isHost(client)) return;
       this.lobby.phase = 'lobby';
@@ -146,7 +151,7 @@ export class LobbyRoom extends Room {
         p.ready = false;
         p.score = 0;
       });
-      this.match?.stop();
+      this.match?.cancel();
       this.match = null;
       this.broadcastLobby();
     });
@@ -227,7 +232,7 @@ export class LobbyRoom extends Room {
     });
     this.broadcastLobby();
     if (this.lobby.players.length === 0) {
-      this.match?.stop();
+      this.match?.cancel();
       this.disconnect();
     }
   }

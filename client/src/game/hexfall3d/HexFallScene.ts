@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import {
   HEX_FALL_DELAY_MS,
   HEX_LAYER_COUNT,
+  HEX_MOVE_SPEED,
   HEX_RADIUS,
   HEX_SIZE,
   type GameStateSnapshot,
 } from '@mayhem/shared';
+import { getHeldKeys, retainHeldKeys } from '../../hooks/heldKeys';
+import { moveDirFromHeld } from '../../hooks/useKeyboardInput';
 import { Sfx } from '../sfx';
 import {
   getHexGeometry,
@@ -833,11 +836,21 @@ export class HexFallScene {
   // ─── Players / camera ────────────────────────────────────────────────
 
   private updatePlayers(dt: number) {
+    retainHeldKeys();
+    const held = getHeldKeys();
     for (const ip of this.players.values()) {
       ip.renderLayer += (ip.layer - ip.renderLayer) * Math.min(1, dt * 8);
       const y = -ip.renderLayer * LAYER_GAP + PLAYER_Y_LIFT;
-      this.dummy.position.set(ip.target.x, y, ip.target.z);
-      // reuse dummy.position as the blend target without allocating
+      // Local: predict from held keys between 20Hz ticks (sim x→world x, sim y→world z)
+      if (ip.alive && this.localIds.has(ip.id)) {
+        const { dx, dy } = moveDirFromHeld(ip.id, held);
+        if (dx || dy) {
+          ip.target.x += dx * HEX_MOVE_SPEED * dt;
+          ip.target.z += dy * HEX_MOVE_SPEED * dt;
+          ip.vx = dx * HEX_MOVE_SPEED;
+          ip.vy = dy * HEX_MOVE_SPEED;
+        }
+      }
       const target = ip.target;
       target.y = y;
       const speed = Math.hypot(ip.vx, ip.vy);

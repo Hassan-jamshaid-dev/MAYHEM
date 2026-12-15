@@ -25,6 +25,7 @@ export interface LobbySnapshot {
     ready: boolean;
     isHost: boolean;
     score: number;
+    isBot?: boolean;
   }>;
   mode: MatchMode;
   gameId: GameId;
@@ -114,6 +115,10 @@ export class OnlineMatchConnection {
 
   sendInput(input: PlayerInput) {
     this.room?.send(ClientMsg.PLAYER_INPUT, { input });
+  }
+
+  sendContinueRound() {
+    this.room?.send(ClientMsg.CONTINUE_ROUND, {});
   }
 
   sendRematch() {

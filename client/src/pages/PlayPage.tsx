@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { GameStateSnapshot, MatchSummary, RoundResult } from '@mayhem/shared';
+import { GAME_META, type GameStateSnapshot, type MatchSummary, type RoundResult } from '@mayhem/shared';
 import ChunkyButton from '../components/ui/ChunkyButton';
 import ArcadeBackground from '../components/ui/ArcadeBackground';
 import VolumeControls from '../components/ui/VolumeControls';
@@ -9,7 +9,7 @@ import BodySwapHud from '../components/game/BodySwapHud';
 import PrisonEscapeHud from '../components/game/PrisonEscapeHud';
 import BumperHud from '../components/game/BumperHud';
 import KingOfTheHillHud from '../components/game/KingOfTheHillHud';
-import MatchOverlay from '../components/game/MatchOverlay';
+import MatchOverlay, { type IntermissionStanding } from '../components/game/MatchOverlay';
 import HexFall3D from '../game/hexfall3d/HexFall3D';
 import PhaserGame from '../game/PhaserGame';
 import { AudioSettings, Sfx } from '../game/sfx';
@@ -30,7 +30,13 @@ export default function PlayPage() {
   const [winnerName, setWinnerName] = useState<string | null>(null);
   const [winnerColor, setWinnerColor] = useState<string | undefined>();
   const [ending, setEnding] = useState(false);
-  const keys = useKeySet(session?.playMode === 'offline');
+  const [intermission, setIntermission] = useState(false);
+  const [intermissionStandings, setIntermissionStandings] = useState<IntermissionStanding[]>([]);
+  const [intermissionRoundLabel, setIntermissionRoundLabel] = useState('');
+  const totalsRef = useRef<Map<string, { displayName: string; score: number }>>(new Map());
+  // Retain module held-key Set for the whole match (survives Strict Mode remounts).
+  // Offline + online: same singleton polled every sim tick / Phaser frame.
+  useKeySet(true);
   const toastId = useRef(0);
   const aliveRef = useRef<Map<string, boolean>>(new Map());
   const pendingSummary = useRef<MatchSummary | null>(null);
@@ -85,6 +91,7 @@ export default function PlayPage() {
     const finishToResults = (summary: MatchSummary) => {
       if (pendingSummary.current) return; // already celebrating
       pendingSummary.current = summary;
+      setIntermission(false);
       setEnding(true);
       Sfx.matchEnd();
       const top = summary.finalStandings[0];
@@ -136,18 +143,67 @@ export default function PlayPage() {
         aliveRef.current.clear();
         setWinnerName(null);
         setEnding(false);
+        setIntermission(false);
+        if (roundIndex === 0) totalsRef.current.clear();
         pendingSummary.current = null;
         if (resultsTimer.current != null) {
           window.clearTimeout(resultsTimer.current);
           resultsTimer.current = null;
         }
-        setRoundBanner(`Round ${roundIndex + 1}: ${gameId.replace('_', ' ').toUpperCase()}`);
+        const totalRounds = session?.tournament?.rounds;
+        const label =
+          totalRounds && totalRounds > 1
+            ? `Round ${roundIndex + 1}/${totalRounds}`
+            : `Round ${roundIndex + 1}`;
+        const meta = GAME_META[gameId as keyof typeof GAME_META];
+        setRoundBanner(`${label}: ${(meta?.shortName || gameId).toUpperCase()}`);
         setTimeout(() => setRoundBanner(''), 2000);
       },
       onRoundEnd: (result: RoundResult) => {
         const first = result.placements[0];
         setRoundBanner(`Round over — 1st: ${first?.displayName || '?'}`);
         if (first) pushToast(`${first.displayName} takes the round!`, '#FFD200');
+
+        for (const p of result.placements) {
+          const prev = totalsRef.current.get(p.guestId);
+          totalsRef.current.set(p.guestId, {
+            displayName: p.displayName,
+            score: (prev?.score || 0) + p.points,
+          });
+        }
+
+        const totalRounds = session?.tournament?.rounds ?? 1;
+        const moreRounds =
+          session?.matchMode === 'tournament' && result.roundIndex + 1 < totalRounds;
+
+        if (moreRounds) {
+          const offlineStandings = matchBridge.offline?.getTournamentStandings();
+          const standings: IntermissionStanding[] =
+            offlineStandings?.map((s) => ({
+              guestId: s.guestId,
+              displayName: s.displayName,
+              color: s.color,
+              score: s.score,
+            })) ||
+            Array.from(totalsRef.current.entries())
+              .map(([guestId, v]) => {
+                const fromState = stateRef.current?.players.find((p) => p.guestId === guestId);
+                return {
+                  guestId,
+                  displayName: v.displayName,
+                  color: fromState?.color || '#0095FF',
+                  score: v.score,
+                };
+              })
+              .sort((a, b) => b.score - a.score);
+
+          const meta = GAME_META[result.gameId];
+          setIntermissionRoundLabel(
+            `R${result.roundIndex + 1} · ${meta?.shortName || result.gameId}`
+          );
+          setIntermissionStandings(standings);
+          setIntermission(true);
+        }
       },
       onMatchEnd: finishToResults,
     };
@@ -161,30 +217,27 @@ export default function PlayPage() {
         ...playHandlers,
         onLobby: () => undefined,
       });
-      // Bind held-key Set as soon as handlers attach (avoid race with start()).
-      if (session?.playMode === 'offline') {
-        offline.setHeldKeys(keys.current);
-      }
     }
-  }, [navigate, patchSession, session?.playMode, keys]);
+  }, [navigate, patchSession, session?.playMode, session?.matchMode, session?.tournament?.rounds]);
 
-  // Online: held-key Set + poll every TICK_MS (prison_escape / body_swap continuous move).
+  const handleContinue = () => {
+    Sfx.click();
+    setIntermission(false);
+    setRoundBanner('');
+    if (session?.playMode === 'offline') {
+      matchBridge.offline?.continueAfterRound();
+    } else {
+      matchBridge.online?.sendContinueRound();
+    }
+  };
+
+  // Online (dormant UI): poll held Set every TICK_MS → continuous move.
   useKeyboardInput(
     (input) => {
       matchBridge.online?.sendInput(input);
     },
     session?.playMode === 'online'
   );
-
-  // Offline: keep host pointed at the live held-key Set (polled every sim step).
-  // Bind early + on mount so prison_escape never misses continuous hold after countdown.
-  useEffect(() => {
-    if (session?.playMode !== 'offline' || !matchBridge.offline) return;
-    matchBridge.offline.setHeldKeys(keys.current);
-    return () => {
-      matchBridge.offline?.setHeldKeys(null);
-    };
-  }, [session?.playMode, keys]);
 
   // Body Swap fail feedback — Space/Enter/U/Numpad0 while on cooldown
   useEffect(() => {
@@ -240,7 +293,7 @@ export default function PlayPage() {
             MAYHEM
           </h2>
           <div className="status-pill px-3 py-1 font-display text-sm font-bold">
-            {session.playMode === 'offline' ? 'Offline splits' : 'Online'}
+            Offline
           </div>
         </div>
       )}
@@ -274,6 +327,10 @@ export default function PlayPage() {
             winnerColor={winnerColor}
             ending={ending}
             goFlash={goFlash}
+            intermission={intermission}
+            intermissionStandings={intermissionStandings}
+            intermissionRoundLabel={intermissionRoundLabel}
+            onContinue={handleContinue}
           />
           <div className="absolute bottom-2 right-2 z-40 sm:bottom-3 sm:right-3">
             <VolumeControls compact />

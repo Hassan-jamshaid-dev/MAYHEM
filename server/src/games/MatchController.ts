@@ -53,6 +53,8 @@ export class MatchController {
   private phase: 'countdown' | 'playing' | 'round_results' | 'match_results' = 'countdown';
   private listeners: Listener = {};
   private seed = Date.now() % 1_000_000;
+  private continueResolver: (() => void) | null = null;
+  private roundAdvanceAborted = false;
 
   configure(opts: {
     mode: MatchMode;
@@ -95,6 +97,53 @@ export class MatchController {
       clearInterval(this.interval);
       this.interval = null;
     }
+  }
+
+  /** Tear down mid-match (rematch / leave) without starting the next round. */
+  cancel() {
+    this.stop();
+    this.abortRoundAdvance();
+  }
+
+  /** Host Continue between tournament rounds — stays in-match, no lobby. */
+  continueAfterRound() {
+    if (this.phase !== 'round_results') return;
+    this.resolveContinue();
+  }
+
+  getStandingsSnapshot(): Array<{
+    guestId: string;
+    displayName: string;
+    color: string;
+    score: number;
+  }> {
+    return this.players
+      .map((p) => ({
+        guestId: p.guestId,
+        displayName: p.displayName,
+        color: p.color,
+        score: this.scores.get(p.id) || 0,
+      }))
+      .sort((a, b) => b.score - a.score);
+  }
+
+  private abortRoundAdvance() {
+    this.roundAdvanceAborted = true;
+    this.resolveContinue();
+  }
+
+  private resolveContinue() {
+    const resolve = this.continueResolver;
+    this.continueResolver = null;
+    resolve?.();
+  }
+
+  private waitForContinue(): Promise<void> {
+    this.roundAdvanceAborted = false;
+    this.resolveContinue();
+    return new Promise((resolve) => {
+      this.continueResolver = resolve;
+    });
   }
 
   private async beginRound() {
@@ -178,15 +227,17 @@ export class MatchController {
     this.roundResults.push(result);
     this.listeners.onRoundEnd?.(result);
 
-    await sleep(2500);
-
     const totalRounds =
       this.mode === 'tournament' && this.tournament ? this.tournament.rounds : 1;
 
     if (this.roundIndex + 1 < totalRounds) {
+      await this.waitForContinue();
+      if (this.roundAdvanceAborted) return;
       this.roundIndex += 1;
       await this.beginRound();
     } else {
+      await sleep(900);
+      if (this.roundAdvanceAborted) return;
       await this.endMatch();
     }
   }

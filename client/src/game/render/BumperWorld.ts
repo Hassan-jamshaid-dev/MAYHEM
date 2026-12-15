@@ -107,69 +107,144 @@ export class BumperWorld {
   draw(ctx: BumperDrawContext) {
     const { graphics: g, fx, bg, cx, cy, arenaRadius: radius, time, dt } = ctx;
 
-    // sky + carnival backdrop outside playable rim
+    // sky + carnival ground
     bg.fillStyle(0x5ec8ff, 1);
     bg.fillRect(0, 0, ctx.width, ctx.height);
-    bg.fillStyle(0xff9f1a, 0.35);
-    bg.fillRect(0, ctx.height * 0.55, ctx.width, ctx.height * 0.45);
+    bg.fillStyle(0x9ad8ff, 0.7);
+    bg.fillEllipse(ctx.width * 0.5, ctx.height * 0.18, ctx.width * 1.1, ctx.height * 0.4);
+    bg.fillStyle(0xff9f1a, 0.4);
+    bg.fillRect(0, ctx.height * 0.58, ctx.width, ctx.height * 0.42);
+    bg.fillStyle(0xffb84a, 0.25);
+    bg.fillEllipse(ctx.width * 0.5, ctx.height * 0.72, ctx.width * 0.9, 80);
 
-    // amusement props outside the arena
-    const props = [
-      { a: 0.2, d: radius + 70, kind: 'tent' },
-      { a: 1.1, d: radius + 78, kind: 'wheel' },
-      { a: 2.3, d: radius + 66, kind: 'booth' },
-      { a: 3.6, d: radius + 74, kind: 'tent' },
-      { a: 4.8, d: radius + 70, kind: 'booth' },
-      { a: 5.6, d: radius + 82, kind: 'wheel' },
+    // fixed carnival skyline (not orbiting blobs)
+    const skyline = [
+      { x: cx - radius - 95, y: cy - 10, kind: 'tent' as const, scale: 1.15 },
+      { x: cx + radius + 90, y: cy - 20, kind: 'wheel' as const, scale: 1.2 },
+      { x: cx - radius - 40, y: cy + radius * 0.55, kind: 'booth' as const, scale: 1 },
+      { x: cx + radius + 35, y: cy + radius * 0.5, kind: 'tent' as const, scale: 0.95 },
+      { x: cx - 20, y: cy - radius - 70, kind: 'booth' as const, scale: 0.85 },
+      { x: cx + 70, y: cy - radius - 55, kind: 'tent' as const, scale: 0.8 },
     ];
-    for (const p of props) {
-      const x = cx + Math.cos(p.a + time * 0.02) * p.d;
-      const y = cy + Math.sin(p.a + time * 0.02) * p.d * 0.92;
+    for (const p of skyline) {
+      const x = p.x + Math.sin(time * 0.3 + p.x * 0.01) * 2;
+      const y = p.y;
+      const s = p.scale;
       if (p.kind === 'tent') {
-        bg.fillStyle(0xff3b3b, 0.85);
-        bg.fillTriangle(x, y - 36, x - 22, y + 8, x + 22, y + 8);
-        bg.fillStyle(0xffffff, 0.9);
-        bg.fillTriangle(x, y - 36, x - 8, y + 8, x + 8, y + 8);
+        bg.fillStyle(0x000000, 0.2);
+        bg.fillEllipse(x, y + 12 * s, 36 * s, 8 * s);
+        bg.fillStyle(0xff3b3b, 1);
+        bg.fillTriangle(x, y - 44 * s, x - 28 * s, y + 10 * s, x + 28 * s, y + 10 * s);
+        bg.fillStyle(0xffffff, 1);
+        bg.fillTriangle(x, y - 44 * s, x - 10 * s, y + 10 * s, x + 10 * s, y + 10 * s);
+        bg.fillStyle(0xffd200, 1);
+        bg.fillTriangle(x, y - 44 * s, x - 4 * s, y + 10 * s, x + 4 * s, y + 10 * s);
+        bg.lineStyle(2.5, 0x111111, 0.85);
+        bg.lineBetween(x, y - 44 * s, x - 28 * s, y + 10 * s);
+        bg.lineBetween(x, y - 44 * s, x + 28 * s, y + 10 * s);
       } else if (p.kind === 'wheel') {
-        bg.lineStyle(3, 0x111111, 0.7);
-        bg.strokeCircle(x, y - 10, 22);
-        bg.lineStyle(2, 0xffd200, 0.8);
-        bg.strokeCircle(x, y - 10, 14);
+        const wy = y - 8 * s;
+        bg.fillStyle(0x000000, 0.2);
+        bg.fillEllipse(x, y + 18 * s, 30 * s, 8 * s);
+        bg.lineStyle(4, 0x111111, 0.9);
+        bg.strokeCircle(x, wy, 26 * s);
+        bg.lineStyle(3, 0xffd200, 0.95);
+        bg.strokeCircle(x, wy, 18 * s);
+        bg.lineStyle(2, 0xff3b3b, 0.8);
+        bg.strokeCircle(x, wy, 10 * s);
+        const spin = time * 1.2;
+        for (let i = 0; i < 8; i++) {
+          const a = spin + (i / 8) * Math.PI * 2;
+          bg.lineStyle(2, 0x111111, 0.7);
+          bg.lineBetween(x, wy, x + Math.cos(a) * 24 * s, wy + Math.sin(a) * 24 * s);
+          bg.fillStyle(0xff6bcb, 1);
+          bg.fillCircle(x + Math.cos(a) * 24 * s, wy + Math.sin(a) * 24 * s, 3.5 * s);
+        }
+        bg.fillStyle(0xffe86a, 1);
+        bg.fillCircle(x, wy, 5 * s);
       } else {
-        bg.fillStyle(0x8e2de2, 0.8);
-        bg.fillRoundedRect(x - 16, y - 18, 32, 28, 6);
-        bg.fillStyle(0xffe86a, 0.7);
-        bg.fillRect(x - 10, y - 10, 20, 10);
+        bg.fillStyle(0x8e2de2, 1);
+        bg.fillRoundedRect(x - 20 * s, y - 22 * s, 40 * s, 34 * s, 6);
+        bg.fillStyle(0xffe86a, 1);
+        bg.fillRect(x - 12 * s, y - 12 * s, 24 * s, 12 * s);
+        bg.lineStyle(2.5, 0x111111, 0.85);
+        bg.strokeRoundedRect(x - 20 * s, y - 22 * s, 40 * s, 34 * s, 6);
+        // string lights
+        for (let i = 0; i < 5; i++) {
+          bg.fillStyle([0xff3b3b, 0xffd200, 0x2ed33c, 0x0095ff, 0xff6bcb][i], 0.9);
+          bg.fillCircle(x - 14 * s + i * 7 * s, y - 26 * s, 2.5 * s);
+        }
       }
     }
 
-    // platform
-    g.fillStyle(0x000000, 0.25);
+    // oily carnival platform
+    g.fillStyle(0x000000, 0.28);
     g.fillEllipse(cx, cy + 18, radius * 2.05, radius * 0.35);
-    g.fillStyle(0xffd200, 0.55);
-    g.fillCircle(cx, cy, radius + 10);
-    g.lineStyle(9, 0x111111, 1);
-    g.strokeCircle(cx, cy, radius + 10);
-    g.fillStyle(0xfff3a0, 0.92);
+    g.fillStyle(0xffd200, 0.6);
+    g.fillCircle(cx, cy, radius + 12);
+    g.lineStyle(10, 0x111111, 1);
+    g.strokeCircle(cx, cy, radius + 12);
+    g.fillStyle(0xfff3a0, 0.95);
     g.fillCircle(cx, cy, radius);
-    // clear danger rim
-    g.lineStyle(7, 0xff3b3b, 0.9);
-    g.strokeCircle(cx, cy, radius - 3);
-    g.lineStyle(4, 0x8e2de2, 0.75);
-    g.strokeCircle(cx, cy, radius - 18);
-    g.lineStyle(2.5, 0x111111, 0.3);
-    g.strokeCircle(cx, cy, radius - 48);
+    // oily sheen wedges
+    for (let i = 0; i < 8; i++) {
+      const a0 = (i / 8) * Math.PI * 2 + time * 0.08;
+      const a1 = a0 + Math.PI / 10;
+      g.fillStyle(0xffffff, i % 2 === 0 ? 0.08 : 0.04);
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.arc(cx, cy, radius - 8, a0, a1, false);
+      g.closePath();
+      g.fillPath();
+    }
+    // chevron danger band
+    g.lineStyle(10, 0xff3b3b, 0.55);
+    g.strokeCircle(cx, cy, radius - 2);
+    g.lineStyle(5, 0xff6a3b, 0.85);
+    g.strokeCircle(cx, cy, radius - 2);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      if (i % 2 === 0) {
+        g.lineStyle(3, 0xffffff, 0.35);
+        const r0 = radius - 10;
+        const r1 = radius + 2;
+        g.lineBetween(
+          cx + Math.cos(a) * r0,
+          cy + Math.sin(a) * r0,
+          cx + Math.cos(a) * r1,
+          cy + Math.sin(a) * r1
+        );
+      }
+    }
+    g.lineStyle(4, 0x8e2de2, 0.7);
+    g.strokeCircle(cx, cy, radius - 20);
+    g.lineStyle(2.5, 0x111111, 0.25);
+    g.strokeCircle(cx, cy, radius - 52);
 
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + time * 0.12;
-      g.fillStyle(0x8e2de2, 0.22);
+      g.fillStyle(0x8e2de2, 0.2);
       g.fillCircle(cx + Math.cos(a) * radius * 0.38, cy + Math.sin(a) * radius * 0.38, 3.5);
     }
 
     for (const hit of ctx.impacts) {
-      ctx.burst(hit.x, hit.y, 0xffe86a, 8 + Math.floor(hit.power * 8));
-      fx.fillStyle(0xffffff, 0.35 * hit.power);
-      fx.fillCircle(cx + hit.x, cy + hit.y, 10 + hit.power * 16);
+      const power = Math.max(0.4, hit.power);
+      ctx.burst(hit.x, hit.y, 0xffe86a, 12 + Math.floor(power * 14));
+      fx.fillStyle(0xffffff, 0.45 * power);
+      fx.fillCircle(cx + hit.x, cy + hit.y, 14 + power * 22);
+      fx.fillStyle(0xffd200, 0.3 * power);
+      fx.fillCircle(cx + hit.x, cy + hit.y, 8 + power * 12);
+      // impact lines
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + time;
+        fx.lineStyle(3, 0xffffff, 0.5 * power);
+        fx.lineBetween(
+          cx + hit.x + Math.cos(a) * 10,
+          cy + hit.y + Math.sin(a) * 10,
+          cx + hit.x + Math.cos(a) * (22 + power * 10),
+          cy + hit.y + Math.sin(a) * (22 + power * 10)
+        );
+      }
     }
 
     // track elims → fall anims
@@ -267,49 +342,46 @@ export class BumperWorld {
       y: y + lx * sin + (ly + tilt * 10) * cos,
     });
 
-    // body as rounded capsule via ellipses + rect approximation
+    // chunky bumper body from corner points
     const bodyPts = [
       corner(-rx, -ry * 0.55),
-      corner(rx, -ry * 0.55),
-      corner(rx, ry * 0.55),
-      corner(-rx, ry * 0.55),
+      corner(rx * 0.15, -ry * 0.75),
+      corner(rx, -ry * 0.35),
+      corner(rx, ry * 0.45),
+      corner(-rx * 0.2, ry * 0.7),
+      corner(-rx, ry * 0.4),
     ];
     g.fillStyle(col, alpha);
-    g.lineStyle(3, 0x111111, alpha);
-    // fill using circle ends + middle
-    const fl = corner(-rx * 0.55, 0);
-    const fr = corner(rx * 0.55, 0);
-    g.fillCircle(fl.x, fl.y, ry * 0.85);
-    g.fillCircle(fr.x, fr.y, ry * 0.85);
-    // mid slab
-    const m1 = corner(-rx * 0.55, -ry * 0.75);
-    const m2 = corner(rx * 0.55, -ry * 0.75);
-    const m3 = corner(rx * 0.55, ry * 0.75);
-    const m4 = corner(-rx * 0.55, ry * 0.75);
-    g.fillTriangle(m1.x, m1.y, m2.x, m2.y, m3.x, m3.y);
-    g.fillTriangle(m1.x, m1.y, m3.x, m3.y, m4.x, m4.y);
+    g.beginPath();
+    g.moveTo(bodyPts[0].x, bodyPts[0].y);
+    for (let i = 1; i < bodyPts.length; i++) g.lineTo(bodyPts[i].x, bodyPts[i].y);
+    g.closePath();
+    g.fillPath();
+    g.lineStyle(3.2, 0x111111, alpha);
+    g.strokePath();
+
+    // gloss stripe
+    const g1 = corner(-rx * 0.4, -ry * 0.35);
+    const g2 = corner(rx * 0.35, -ry * 0.45);
+    g.lineStyle(4, 0xffffff, 0.35 * alpha);
+    g.lineBetween(g1.x, g1.y, g2.x, g2.y);
 
     // windshield
-    const w1 = corner(-rx * 0.25, -ry * 0.35);
-    g.fillStyle(0xffffff, 0.5 * alpha);
-    g.fillCircle(w1.x, w1.y, ry * 0.32);
-
-    // bumpers
-    const b1 = corner(-rx + 2, 0);
-    const b2 = corner(rx - 2, 0);
-    g.fillStyle(0xffd200, alpha);
-    g.fillCircle(b1.x, b1.y, 5);
-    g.fillCircle(b2.x, b2.y, 5);
+    const w1 = corner(-rx * 0.15, -ry * 0.25);
+    g.fillStyle(0xffffff, 0.55 * alpha);
+    g.fillCircle(w1.x, w1.y, ry * 0.36);
     g.lineStyle(2, 0x111111, alpha);
-    g.strokeCircle(b1.x, b1.y, 5);
-    g.strokeCircle(b2.x, b2.y, 5);
+    g.strokeCircle(w1.x, w1.y, ry * 0.36);
 
-    // outline rings
-    g.lineStyle(2.5, 0x111111, alpha);
-    g.strokeCircle(fl.x, fl.y, ry * 0.85);
-    g.strokeCircle(fr.x, fr.y, ry * 0.85);
-
-    void bodyPts;
+    // gold bumpers
+    const b1 = corner(-rx + 1, 0);
+    const b2 = corner(rx - 1, -2);
+    g.fillStyle(0xffd200, alpha);
+    g.fillCircle(b1.x, b1.y, 6.5);
+    g.fillCircle(b2.x, b2.y, 6.5);
+    g.lineStyle(2.2, 0x111111, alpha);
+    g.strokeCircle(b1.x, b1.y, 6.5);
+    g.strokeCircle(b2.x, b2.y, 6.5);
   }
 
   private drawRider(
@@ -326,16 +398,21 @@ export class BumperWorld {
     const ox = Math.cos(angle) * -2;
     const oy = Math.sin(angle) * -2;
     const px = x + ox;
-    const py = y + oy - 8 * squash;
+    const py = y + oy - 10 * squash;
+    // mini stick torso
+    g.lineStyle(5, col, 1);
+    g.lineBetween(px, py + 2, px - Math.cos(angle) * 2, py + 12);
+    g.lineStyle(3, 0x111111, 0.85);
+    g.lineBetween(px, py + 2, px - Math.cos(angle) * 2, py + 12);
     g.fillStyle(0x111111, 1);
-    g.fillCircle(px, py, 8);
+    g.fillCircle(px, py, 9);
     g.fillStyle(col, 1);
-    g.fillCircle(px, py, 6.5);
-    g.fillStyle(0xffffff, 0.35);
-    g.fillCircle(px - 2, py - 2, 2);
+    g.fillCircle(px, py, 7.2);
+    g.fillStyle(0xffffff, 0.4);
+    g.fillCircle(px - 2.2, py - 2.2, 2.4);
     if (highlight) {
       g.lineStyle(2.5, 0xffd200, 0.9);
-      g.strokeCircle(px, py + 4, 22);
+      g.strokeCircle(px, py + 6, 24);
     }
   }
 }

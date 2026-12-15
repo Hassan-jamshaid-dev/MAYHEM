@@ -31,9 +31,12 @@ export default function PrisonEscapeHud({
   const role = local?.role === 'guard' ? 'GUARD' : 'PRISONER';
   const roleColor = local?.role === 'guard' ? '#3D6BB3' : '#FF8C00';
 
-  const captures =
-    (state.entities.captures as Array<{ prisonerId: string; progress: number }>) || [];
-  const localCapture = captures.find((c) => localPlayerIds.includes(c.prisonerId));
+  // Instant laser kill: progress bar unused; flash on capture event for the local prisoner.
+  const events =
+    (state.entities.events as Array<{ type: string; prisonerId?: string }>) || [];
+  const justCaught = events.some(
+    (e) => e.type === 'capture' && !!e.prisonerId && localPlayerIds.includes(e.prisonerId)
+  );
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 p-2 sm:p-3">
@@ -123,12 +126,11 @@ export default function PrisonEscapeHud({
           )}
           {parts.after}
         </span>
-        {localCapture && localCapture.progress > 0.04 && (
-          <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full border-2 border-black bg-black/45">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#FF6B6B] to-[#FF3B3B] transition-[width] duration-75"
-              style={{ width: `${Math.round(localCapture.progress * 100)}%` }}
-            />
+        {justCaught && (
+          <div className="mt-1.5 animate-pulse rounded-full border-2 border-black bg-gradient-to-r from-[#FF6B6B] to-[#FF3B3B] px-3 py-0.5">
+            <span className="font-display text-[11px] font-bold text-white text-outline sm:text-xs">
+              CAUGHT!
+            </span>
           </div>
         )}
       </div>

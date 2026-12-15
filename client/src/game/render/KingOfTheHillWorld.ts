@@ -294,31 +294,51 @@ export class KingOfTheHillWorld {
     time: number
   ) {
     const islands = [
-      { x: -R - 110, y: -40, s: 0.85 },
-      { x: R + 100, y: -70, s: 0.7 },
-      { x: -R - 40, y: 90, s: 0.55 },
-      { x: R + 50, y: 100, s: 0.6 },
+      { x: -R - 120, y: -48, s: 1.0 },
+      { x: R + 108, y: -78, s: 0.82 },
+      { x: -R - 50, y: 96, s: 0.62 },
+      { x: R + 58, y: 108, s: 0.7 },
     ];
     for (const isl of islands) {
-      const x = cx + isl.x + Math.sin(time * 0.12 + isl.x) * 3;
-      const y = cy + isl.y;
+      const x = cx + isl.x + Math.sin(time * 0.1 + isl.x * 0.01) * 5;
+      const y = cy + isl.y + Math.cos(time * 0.08 + isl.y * 0.01) * 2;
       const s = isl.s;
-      bg.fillStyle(0x000000, 0.15);
-      bg.fillEllipse(x, y + 28 * s, 70 * s, 14 * s);
-      // rock
-      bg.fillStyle(0x7a7688, 1);
-      bg.fillEllipse(x, y + 8 * s, 55 * s, 18 * s);
-      bg.fillStyle(0x5a8f4a, 1);
-      bg.fillEllipse(x, y, 48 * s, 16 * s);
-      // castle keep
-      bg.fillStyle(0x8a8696, 1);
-      bg.fillRoundedRect(x - 14 * s, y - 36 * s, 28 * s, 36 * s, 3);
+      bg.fillStyle(0x000000, 0.18);
+      bg.fillEllipse(x, y + 32 * s, 80 * s, 16 * s);
+      // layered rock base
       bg.fillStyle(0x6a6578, 1);
-      bg.fillRect(x - 18 * s, y - 44 * s, 10 * s, 14 * s);
-      bg.fillRect(x + 8 * s, y - 48 * s, 10 * s, 18 * s);
-      bg.fillStyle(0x4a8a3a, 1);
-      bg.fillCircle(x - 22 * s, y - 6 * s, 8 * s);
-      bg.fillCircle(x + 24 * s, y - 2 * s, 7 * s);
+      bg.fillEllipse(x, y + 12 * s, 68 * s, 20 * s);
+      bg.fillStyle(0x8a8696, 1);
+      bg.fillEllipse(x, y + 4 * s, 58 * s, 16 * s);
+      bg.fillStyle(0x5a8f4a, 1);
+      bg.fillEllipse(x, y - 2 * s, 52 * s, 18 * s);
+      // main keep + wing towers
+      bg.fillStyle(0x9a96a6, 1);
+      bg.fillRoundedRect(x - 16 * s, y - 42 * s, 32 * s, 42 * s, 4);
+      bg.fillStyle(0x7a7688, 1);
+      bg.fillRect(x - 22 * s, y - 52 * s, 12 * s, 18 * s);
+      bg.fillRect(x + 10 * s, y - 58 * s, 12 * s, 24 * s);
+      // battlements
+      for (let i = -1; i <= 1; i++) {
+        bg.fillStyle(0x8a8696, 1);
+        bg.fillRect(x + i * 10 * s - 3 * s, y - 48 * s, 6 * s, 8 * s);
+      }
+      // banner
+      bg.fillStyle(0xff3b3b, 0.9);
+      bg.fillTriangle(
+        x + 4 * s,
+        y - 40 * s,
+        x + 4 * s,
+        y - 22 * s,
+        x + 16 * s + Math.sin(time * 2.5) * 3,
+        y - 30 * s
+      );
+      // trees
+      bg.fillStyle(0x3a7a2a, 1);
+      bg.fillCircle(x - 26 * s, y - 8 * s, 10 * s);
+      bg.fillCircle(x + 28 * s, y - 4 * s, 9 * s);
+      bg.fillStyle(0x2a5a1a, 1);
+      bg.fillCircle(x - 26 * s, y - 10 * s, 6 * s);
     }
   }
 
@@ -450,43 +470,73 @@ export class KingOfTheHillWorld {
     time: number,
     contested: boolean
   ) {
-    // raised pedestal
-    g.fillStyle(0x000000, 0.2);
-    g.fillEllipse(cx, cy + 10, H * 2.1, H * 0.55);
+    // raised stone pedestal (mockup crown hill)
+    g.fillStyle(0x000000, 0.28);
+    g.fillEllipse(cx, cy + 18, H * 2.25, H * 0.62);
+    // stacked risers
+    g.fillStyle(0x5a5668, 1);
+    g.fillCircle(cx, cy + 14, H + 18);
     g.fillStyle(0x6a6578, 1);
-    g.fillCircle(cx, cy + 4, H + 10);
+    g.fillCircle(cx, cy + 8, H + 12);
     g.fillStyle(0x8b8796, 1);
-    g.fillCircle(cx, cy, H + 4);
-    g.lineStyle(3, 0x111111, 0.85);
-    g.strokeCircle(cx, cy, H + 4);
+    g.fillCircle(cx, cy + 2, H + 6);
+    g.fillStyle(0xa8a4b4, 1);
+    g.fillCircle(cx, cy - 2, H + 2);
+    g.lineStyle(3.5, 0x111111, 0.9);
+    g.strokeCircle(cx, cy - 2, H + 2);
+    // brick rings on pedestal
+    g.lineStyle(1.5, 0x4a4656, 0.55);
+    g.strokeCircle(cx, cy + 6, H + 10);
+    g.strokeCircle(cx, cy + 12, H + 15);
 
-    // glowing crown ring
+    // golden aura
     const pulse = 0.55 + Math.sin(time * 4) * 0.2;
-    fx.fillStyle(0xffd200, 0.18 + pulse * 0.12);
-    fx.fillCircle(cx, cy, H * 1.15);
-    g.lineStyle(5, 0xffd200, 0.85 + pulse * 0.15);
-    g.strokeCircle(cx, cy, H * 0.78);
-    g.lineStyle(2.5, 0xffe86a, 0.7);
-    g.strokeCircle(cx, cy, H * 0.92);
+    fx.fillStyle(0xffd200, 0.22 + pulse * 0.16);
+    fx.fillCircle(cx, cy - 2, H * 1.25);
+    fx.fillStyle(0xffe86a, 0.12 + pulse * 0.08);
+    fx.fillCircle(cx, cy - 8, H * 0.7);
+    g.lineStyle(6, 0xffd200, 0.9 + pulse * 0.1);
+    g.strokeCircle(cx, cy - 2, H * 0.82);
+    g.lineStyle(2.5, 0xffe86a, 0.75);
+    g.strokeCircle(cx, cy - 2, H * 0.98);
 
-    // crown icon
-    const crownY = cy - 4;
+    // crown ABOVE head height
+    const crownY = cy - 28;
+    g.fillStyle(0x000000, 0.25);
+    g.fillEllipse(cx, crownY + 18, 28, 8);
     g.fillStyle(0xffd200, 1);
-    g.fillTriangle(cx - 16, crownY + 10, cx - 10, crownY - 8, cx - 4, crownY + 10);
-    g.fillTriangle(cx - 6, crownY + 10, cx, crownY - 14, cx + 6, crownY + 10);
-    g.fillTriangle(cx + 4, crownY + 10, cx + 10, crownY - 8, cx + 16, crownY + 10);
-    g.fillRect(cx - 16, crownY + 8, 32, 8);
-    g.lineStyle(2, 0x111111, 0.9);
-    g.strokeRect(cx - 16, crownY + 8, 32, 8);
+    g.fillTriangle(cx - 18, crownY + 12, cx - 11, crownY - 10, cx - 4, crownY + 12);
+    g.fillTriangle(cx - 7, crownY + 12, cx, crownY - 18, cx + 7, crownY + 12);
+    g.fillTriangle(cx + 4, crownY + 12, cx + 11, crownY - 10, cx + 18, crownY + 12);
+    g.fillRect(cx - 18, crownY + 10, 36, 10);
+    g.lineStyle(2.2, 0x111111, 0.95);
+    g.strokeRect(cx - 18, crownY + 10, 36, 10);
     g.fillStyle(0xff3b3b, 1);
-    g.fillCircle(cx, crownY - 14, 3.5);
+    g.fillCircle(cx, crownY - 18, 4);
     g.fillStyle(0x0095ff, 1);
-    g.fillCircle(cx - 10, crownY - 6, 2.5);
-    g.fillCircle(cx + 10, crownY - 6, 2.5);
+    g.fillCircle(cx - 11, crownY - 8, 3);
+    g.fillCircle(cx + 11, crownY - 8, 3);
+    g.fillStyle(0x2ed33c, 1);
+    g.fillCircle(cx - 5, crownY + 6, 2.2);
+    g.fillCircle(cx + 5, crownY + 6, 2.2);
+
+    // light rays
+    if (contested || pulse > 0.6) {
+      g.lineStyle(2, 0xffe86a, 0.35 + Math.sin(time * 6) * 0.1);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + time * 0.8;
+        g.lineBetween(
+          cx + Math.cos(a) * 10,
+          crownY - 6 + Math.sin(a) * 4,
+          cx + Math.cos(a) * 28,
+          crownY - 6 + Math.sin(a) * 12
+        );
+      }
+    }
 
     if (contested) {
-      fx.fillStyle(0xffe86a, 0.12 + Math.sin(time * 10) * 0.06);
-      fx.fillCircle(cx, cy, H * 1.35);
+      fx.fillStyle(0xffe86a, 0.14 + Math.sin(time * 10) * 0.07);
+      fx.fillCircle(cx, cy - 2, H * 1.45);
     }
   }
 

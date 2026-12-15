@@ -7,8 +7,10 @@ export interface MatchSession {
   roomCode?: string;
   gameId?: GameId;
   tournament?: TournamentConfig;
-  /** Offline same-device seats (1–4). Online uses lobby joins. */
+  /** Offline human seats (1–4). */
   playerCount?: number;
+  /** When true and playerCount < 4, LocalMatchHost fills roster to 4 with AI bots. */
+  fillWithBots?: boolean;
   isHost: boolean;
   publicQueue?: boolean;
   summary?: MatchSummary;

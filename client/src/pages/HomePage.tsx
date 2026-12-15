@@ -4,7 +4,7 @@ import ArcadeBackground from '../components/ui/ArcadeBackground';
 import ConfettiRain from '../components/ui/ConfettiRain';
 import ChunkyButton from '../components/ui/ChunkyButton';
 import VolumeControls from '../components/ui/VolumeControls';
-import { IconCart, IconController, IconGlobe } from '../components/ui/Icons';
+import { IconCart, IconController } from '../components/ui/Icons';
 import MayhemLogo from '../components/home/MayhemLogo';
 import PlayerBar from '../components/home/PlayerBar';
 import HeroStage from '../components/home/HeroStage';
@@ -43,17 +43,12 @@ export default function HomePage() {
       </main>
 
       <footer className="relative z-20 flex flex-wrap items-center justify-center gap-3 px-4 pb-10 pt-4 sm:gap-5">
-        <Link to="/online" className="animate-btn-pop" style={{ animationDelay: '0.05s' }}>
-          <ChunkyButton variant="blue" size="xl" icon={<IconGlobe size={28} />}>
-            Online
-          </ChunkyButton>
-        </Link>
-        <Link to="/offline" className="animate-btn-pop" style={{ animationDelay: '0.12s' }}>
+        <Link to="/offline" className="animate-btn-pop" style={{ animationDelay: '0.05s' }}>
           <ChunkyButton variant="purple" size="xl" icon={<IconController size={28} />}>
-            Offline
+            Play
           </ChunkyButton>
         </Link>
-        <Link to="/shop" className="animate-btn-pop" style={{ animationDelay: '0.2s' }}>
+        <Link to="/shop" className="animate-btn-pop" style={{ animationDelay: '0.12s' }}>
           <ChunkyButton variant="yellow" size="xl" icon={<IconCart size={28} />}>
             Shop
           </ChunkyButton>

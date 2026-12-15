@@ -16,10 +16,11 @@ export default function PlayerCountPage() {
   const selected = session?.playerCount ?? 1;
 
   useEffect(() => {
-    if (session?.playMode === 'online') {
-      navigate('/games', { replace: true });
+    // Offline-only path — online UI removed.
+    if (session && session.playMode !== 'offline') {
+      navigate('/offline', { replace: true });
     }
-  }, [session?.playMode, navigate]);
+  }, [session, navigate]);
 
   if (!session) {
     return (
@@ -31,10 +32,6 @@ export default function PlayerCountPage() {
         </div>
       </ScreenShell>
     );
-  }
-
-  if (session.playMode === 'online') {
-    return null;
   }
 
   return (
@@ -85,7 +82,21 @@ export default function PlayerCountPage() {
             size="xl"
             className="min-w-[220px] flex-1 animate-btn-pop sm:flex-none"
             style={{ animationDelay: '0.3s' }}
-            onClick={() => navigate('/games')}
+            onClick={() => {
+              const n = selected;
+              if (n >= 4) {
+                patchSession({ playerCount: n, fillWithBots: false });
+                navigate('/games');
+              } else if (n === 1) {
+                // Solo: always offer bots (fill to 4) or play alone
+                patchSession({ playerCount: n });
+                navigate('/bots');
+              } else {
+                // 2 or 3 humans → bot choice screen
+                patchSession({ playerCount: n });
+                navigate('/bots');
+              }
+            }}
           >
             Continue
           </ChunkyButton>

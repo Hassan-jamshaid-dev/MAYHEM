@@ -11,8 +11,8 @@ export default function ModeSelectPage() {
   const { session, patchSession } = useMatch();
 
   useEffect(() => {
-    if (session?.playMode === 'online' && session.roomCode && !session.isHost) {
-      navigate('/lobby', { replace: true });
+    if (session && session.playMode !== 'offline') {
+      navigate('/offline', { replace: true });
     }
   }, [session, navigate]);
 
@@ -28,7 +28,7 @@ export default function ModeSelectPage() {
     );
   }
 
-  const backTo = session.playMode === 'online' ? '/online' : '/offline';
+  const backTo = '/offline';
 
   const pickMode = (mode: 'quick' | 'tournament') => {
     patchSession({
@@ -42,11 +42,7 @@ export default function ModeSelectPage() {
             }
           : undefined,
     });
-    if (session.playMode === 'offline') {
-      navigate('/players');
-    } else {
-      navigate('/games');
-    }
+    navigate('/players');
   };
 
   return (

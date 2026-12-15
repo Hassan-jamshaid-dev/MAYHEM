@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ChunkyButton from '../components/ui/ChunkyButton';
 import ScreenShell from '../components/ui/ScreenShell';
@@ -6,8 +6,16 @@ import Stickman from '../components/ui/Stickman';
 import { useMatch } from '../state/MatchContext';
 import { useGuest } from '../state/GuestContext';
 import { matchBridge } from './LobbyPage';
-import { PLAYER_COLORS } from '@mayhem/shared';
+import { GAME_META, PLAYER_COLORS } from '@mayhem/shared';
 import { Sfx } from '../game/sfx';
+
+/** Podium heights / stickman sizes — left = highest score (1st). */
+const PODIUM = [
+  { height: 132, size: 96, pose: 'cheer' as const, delay: '0s', label: '1st' },
+  { height: 96, size: 82, pose: 'jump' as const, delay: '0.12s', label: '2nd' },
+  { height: 72, size: 74, pose: 'wave' as const, delay: '0.22s', label: '3rd' },
+  { height: 56, size: 66, pose: 'idle' as const, delay: '0.32s', label: '4th' },
+];
 
 export default function ResultsPage() {
   const navigate = useNavigate();
@@ -17,6 +25,12 @@ export default function ResultsPage() {
 
   useEffect(() => {
     if (summary) Sfx.results();
+  }, [summary]);
+
+  const podiumPlayers = useMemo(() => {
+    if (!summary) return [];
+    // Stickman Party style: highest score on the LEFT
+    return summary.finalStandings.slice(0, 4);
   }, [summary]);
 
   if (!summary) {
@@ -38,22 +52,87 @@ export default function ResultsPage() {
       ? summary.coinsAwarded[profile.id]
       : Object.values(summary.coinsAwarded)[0] || 0;
 
+  const colorFor = (guestId: string, place: number) => {
+    const fromOffline = matchBridge.offline
+      ?.getTournamentStandings()
+      .find((s) => s.guestId === guestId)?.color;
+    if (fromOffline) return fromOffline;
+    return PLAYER_COLORS[(place - 1) % PLAYER_COLORS.length];
+  };
+
   return (
-    <ScreenShell confetti={48} intensity="full">
-      <div className="flex flex-1 flex-col items-center px-4 py-8">
-        <div className="panel-arcade relative w-full max-w-lg p-6 text-center sm:p-8">
-          <h2 className="font-display text-4xl font-bold text-mayhem-navy">Results</h2>
-          <div className="my-4 flex justify-center">
-            <Stickman color={PLAYER_COLORS[0]} pose="cheer" size={110} showCrown />
-          </div>
-          <p className="font-display text-2xl font-bold text-mayhem-purple">
-            {winner?.displayName || 'Winner'} wins!
+    <ScreenShell confetti={56} intensity="full">
+      <div className="flex flex-1 flex-col items-center px-4 py-6 sm:py-8">
+        <div className="panel-arcade relative w-full max-w-2xl overflow-hidden p-5 text-center sm:p-8">
+          <div className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-[#FFD200]/25 blur-2xl" />
+          <div className="pointer-events-none absolute -left-10 bottom-0 h-40 w-40 rounded-full bg-[#8e2de2]/20 blur-2xl" />
+
+          <h2 className="relative font-display text-3xl font-bold text-mayhem-navy sm:text-4xl">
+            {summary.mode === 'tournament' ? 'Tournament Results' : 'Results'}
+          </h2>
+          <p className="relative mt-1 font-display text-lg font-bold text-mayhem-purple">
+            {winner?.displayName || 'Winner'} takes the crown!
           </p>
-          <p className="mt-1 inline-flex items-center gap-1 rounded-full border-[3px] border-black bg-mayhem-yellow px-3 py-1 font-bold text-mayhem-navy shadow-chunky-sm">
+          <p className="relative mt-2 inline-flex items-center gap-1 rounded-full border-[3px] border-black bg-mayhem-yellow px-3 py-1 font-bold text-mayhem-navy shadow-chunky-sm">
             +{myCoins} coins
           </p>
 
-          <ol className="mt-6 space-y-2 text-left">
+          {/* Stickman Party podium: L→R by score, highest left */}
+          <div className="relative mt-6 flex items-end justify-center gap-2 sm:gap-4">
+            {podiumPlayers.map((s, i) => {
+              const slot = PODIUM[i] || PODIUM[PODIUM.length - 1];
+              const color = colorFor(s.guestId, s.place);
+              const isFirst = i === 0;
+              return (
+                <div
+                  key={s.guestId}
+                  className="relative flex w-[22%] min-w-[72px] max-w-[120px] flex-col items-center"
+                  style={{ animationDelay: slot.delay }}
+                >
+                  <div
+                    className={`relative z-10 mb-1 flex flex-col items-center ${
+                      isFirst ? 'animate-cheer-bounce' : ''
+                    }`}
+                  >
+                    <Stickman
+                      color={color}
+                      pose={isFirst ? 'cheer' : slot.pose}
+                      size={slot.size}
+                      showCrown={isFirst}
+                      delay={slot.delay}
+                    />
+                  </div>
+                  <div
+                    className={`relative flex w-full flex-col items-center justify-end rounded-t-[14px] border-[3.5px] border-black px-1 pb-2 pt-3 shadow-[0_5px_0_0_rgba(0,0,0,0.25)] ${
+                      isFirst
+                        ? 'bg-gradient-to-b from-[#FFE86A] to-[#FFD200]'
+                        : i === 1
+                          ? 'bg-gradient-to-b from-[#E8EEF8] to-[#C5D0E4]'
+                          : i === 2
+                            ? 'bg-gradient-to-b from-[#F3C9A0] to-[#D89A06]'
+                            : 'bg-gradient-to-b from-[#DCE8FF] to-[#A8BEE0]'
+                    }`}
+                    style={{ height: slot.height }}
+                  >
+                    {isFirst && (
+                      <span className="pointer-events-none absolute inset-x-1 top-1 h-[40%] rounded-t-[10px] bg-gradient-to-b from-white/50 to-transparent" />
+                    )}
+                    <div className="relative font-display text-xs font-bold uppercase text-mayhem-navy/70">
+                      {slot.label}
+                    </div>
+                    <div className="relative truncate px-0.5 font-display text-sm font-bold leading-tight text-mayhem-navy sm:text-base">
+                      {s.displayName}
+                    </div>
+                    <div className="relative mt-0.5 font-display text-lg font-bold text-mayhem-navy sm:text-xl">
+                      {s.score}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <ol className="relative mt-6 space-y-2 text-left">
             {summary.finalStandings.map((s, i) => (
               <li
                 key={s.guestId}
@@ -74,16 +153,17 @@ export default function ResultsPage() {
           </ol>
 
           {summary.rounds.length > 1 && (
-            <div className="mt-4 rounded-2xl border-[3px] border-black/10 bg-mayhem-navy/5 p-3 text-left text-sm font-bold text-mayhem-navy">
+            <div className="relative mt-4 rounded-2xl border-[3px] border-black/10 bg-mayhem-navy/5 p-3 text-left text-sm font-bold text-mayhem-navy">
               {summary.rounds.map((r) => (
                 <div key={r.roundIndex}>
-                  R{r.roundIndex + 1} {r.gameId}: {r.placements[0]?.displayName}
+                  R{r.roundIndex + 1} {GAME_META[r.gameId]?.shortName || r.gameId}:{' '}
+                  {r.placements[0]?.displayName}
                 </div>
               ))}
             </div>
           )}
 
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <div className="relative mt-6 flex flex-wrap justify-center gap-3">
             <ChunkyButton
               variant="green"
               size="lg"

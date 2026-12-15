@@ -147,10 +147,10 @@ export class PrisonEscapeWorld {
   }
 
   drawSky(bg: Phaser.GameObjects.Graphics, w: number, h: number, time: number) {
-    bg.fillStyle(0x16121f, 1);
+    bg.fillStyle(0x12101a, 1);
     bg.fillRect(0, 0, w, h);
-    bg.fillStyle(0x2a2238, 0.7);
-    bg.fillEllipse(w * 0.5, h * 0.52, w * 0.95, h * 0.78);
+    bg.fillStyle(0x2a2238, 0.75);
+    bg.fillEllipse(w * 0.5, h * 0.52, w * 0.92, h * 0.76);
     const lamps = [
       [0.18, 0.22],
       [0.82, 0.24],
@@ -160,10 +160,16 @@ export class PrisonEscapeWorld {
     ];
     for (let i = 0; i < lamps.length; i++) {
       const [lx, ly] = lamps[i];
-      const pulse = 0.05 + Math.sin(time * 1.8 + i) * 0.015;
+      const pulse = 0.06 + Math.sin(time * 1.8 + i) * 0.018;
       bg.fillStyle(0xffb84a, pulse);
       bg.fillCircle(w * lx, h * ly, 110 + i * 8);
     }
+    // vignette — dim edges so the stone room reads as a cell
+    bg.fillStyle(0x05040a, 0.45);
+    bg.fillRect(0, 0, w, h * 0.1);
+    bg.fillRect(0, h * 0.88, w, h * 0.12);
+    bg.fillRect(0, 0, w * 0.08, h);
+    bg.fillRect(w * 0.92, 0, w * 0.08, h);
   }
 
   draw(ctx: PrisonEscapeDrawContext) {
@@ -205,7 +211,25 @@ export class PrisonEscapeWorld {
     }
 
     for (const beam of ctx.beams) {
-      this.drawBeam(g, ox + beam.x, oy + beam.y, beam.angle, beam.length, beam.halfWidth, ctx.time);
+      const prog =
+        ctx.captures.find((c) => c.guardId === beam.guardId)?.progress ??
+        ctx.captures.find((c) => {
+          const guard = ctx.players.find((p) => p.id === beam.guardId);
+          if (!guard) return false;
+          const pr = ctx.players.find((p) => p.id === c.prisonerId);
+          return !!pr && Math.hypot(pr.render.x - beam.x, pr.render.y - beam.y) < beam.length;
+        })?.progress ??
+        0;
+      this.drawBeam(
+        g,
+        ox + beam.x,
+        oy + beam.y,
+        beam.angle,
+        beam.length,
+        beam.halfWidth,
+        ctx.time,
+        prog
+      );
     }
 
     this.drawVault(g, fx, ox + ctx.vault.x, oy + ctx.vault.y, ctx.vault, ctx.time);
@@ -243,7 +267,9 @@ export class PrisonEscapeWorld {
       this.drawKey(g, fx, ox + key.x, oy + key.y + bob, ctx.time, false);
     }
 
+    // Capture charge bar only while charging (>0 and <1). Instant kill uses onCapture flash.
     for (const cap of ctx.captures) {
+      if (cap.progress <= 0.04 || cap.progress >= 1) continue;
       const ip = ctx.players.find((p) => p.id === cap.prisonerId);
       if (!ip) continue;
       this.drawCaptureBar(g, ox + ip.render.x, oy + ip.render.y - 36, cap.progress);
@@ -514,7 +540,8 @@ export class PrisonEscapeWorld {
     angle: number,
     length: number,
     halfWidth: number,
-    time: number
+    time: number,
+    captureProgress = 0
   ) {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
@@ -525,28 +552,43 @@ export class PrisonEscapeWorld {
     const y0 = y + s * start;
     const x1 = x + c * length;
     const y1 = y + s * length;
-    const flicker = 0.26 + Math.sin(time * 9 + x * 0.01) * 0.04;
+    const hot = 0.22 + captureProgress * 0.55;
+    const flicker = hot + Math.sin(time * 9 + x * 0.01) * 0.04;
 
-    // soft outer glow
-    g.fillStyle(0xff2a2a, flicker * 0.45);
+    // floor pool under beam tip
+    g.fillStyle(0xff2a2a, flicker * 0.22);
+    g.fillEllipse(x1, y1 + 4, halfWidth * 1.6, halfWidth * 0.55);
+
+    // soft outer glow cone
+    g.fillStyle(0xff1a1a, flicker * 0.5);
     g.beginPath();
-    g.moveTo(x0 + px * halfWidth * 1.15, y0 + py * halfWidth * 1.15);
-    g.lineTo(x1 + px * halfWidth * 0.55, y1 + py * halfWidth * 0.55);
-    g.lineTo(x1 - px * halfWidth * 0.55, y1 - py * halfWidth * 0.55);
-    g.lineTo(x0 - px * halfWidth * 1.15, y0 - py * halfWidth * 1.15);
+    g.moveTo(x0 + px * halfWidth * 1.25, y0 + py * halfWidth * 1.25);
+    g.lineTo(x1 + px * halfWidth * 0.7, y1 + py * halfWidth * 0.7);
+    g.lineTo(x1 - px * halfWidth * 0.7, y1 - py * halfWidth * 0.7);
+    g.lineTo(x0 - px * halfWidth * 1.25, y0 - py * halfWidth * 1.25);
     g.closePath();
     g.fillPath();
 
-    // core translucent cone
-    g.fillStyle(0xff3b3b, flicker);
+    // bright core
+    g.fillStyle(0xff4444, Math.min(0.85, flicker + 0.12));
+    g.beginPath();
+    g.moveTo(x0 + px * halfWidth * 0.7, y0 + py * halfWidth * 0.7);
+    g.lineTo(x1 + px * halfWidth * 0.28, y1 + py * halfWidth * 0.28);
+    g.lineTo(x1 - px * halfWidth * 0.28, y1 - py * halfWidth * 0.28);
+    g.lineTo(x0 - px * halfWidth * 0.7, y0 - py * halfWidth * 0.7);
+    g.closePath();
+    g.fillPath();
+
+    // hot center line
+    g.lineStyle(2.5, 0xffaaaa, 0.55 + captureProgress * 0.35);
+    g.lineBetween(x0, y0, x1, y1);
+    g.lineStyle(1.4, 0xff7777, 0.45);
     g.beginPath();
     g.moveTo(x0 + px * halfWidth, y0 + py * halfWidth);
     g.lineTo(x1 + px * halfWidth * 0.35, y1 + py * halfWidth * 0.35);
     g.lineTo(x1 - px * halfWidth * 0.35, y1 - py * halfWidth * 0.35);
     g.lineTo(x0 - px * halfWidth, y0 - py * halfWidth);
     g.closePath();
-    g.fillPath();
-    g.lineStyle(1.5, 0xff7777, 0.5);
     g.strokePath();
   }
 
@@ -642,27 +684,32 @@ export class PrisonEscapeWorld {
     fx.fillStyle(0x3dff7a, glow * 0.35);
     fx.fillCircle(x, y, r * 0.95);
 
-    // EXIT sign board
-    g.fillStyle(0x0d2a18, 0.92);
-    g.fillRoundedRect(x - 22, y - 12, 44, 24, 4);
-    g.lineStyle(2.5, unlocked ? 0x3dff7a : 0x2a8050, 0.95);
-    g.strokeRoundedRect(x - 22, y - 12, 44, 24, 4);
-    // simplified EXIT lettering as bars + E blocks
-    g.fillStyle(unlocked ? 0x88ffaa : 0x4aaa70, 1);
+    // EXIT sign board with readable lettering
+    const ink = unlocked ? 0x88ffaa : 0x4aaa70;
+    g.fillStyle(0x0d2a18, 0.95);
+    g.fillRoundedRect(x - 26, y - 14, 52, 28, 5);
+    g.lineStyle(3, unlocked ? 0x3dff7a : 0x2a8050, 0.95);
+    g.strokeRoundedRect(x - 26, y - 14, 52, 28, 5);
+    g.fillStyle(ink, 1);
     // E
-    g.fillRect(x - 16, y - 7, 3, 14);
-    g.fillRect(x - 16, y - 7, 8, 3);
-    g.fillRect(x - 16, y - 1, 6, 2);
-    g.fillRect(x - 16, y + 4, 8, 3);
-    // X as crossed bars
-    g.lineStyle(2.5, unlocked ? 0x88ffaa : 0x4aaa70, 1);
-    g.lineBetween(x - 4, y - 6, x + 4, y + 6);
-    g.lineBetween(x + 4, y - 6, x - 4, y + 6);
+    g.fillRect(x - 20, y - 8, 3, 16);
+    g.fillRect(x - 20, y - 8, 9, 3);
+    g.fillRect(x - 20, y - 1, 7, 2.5);
+    g.fillRect(x - 20, y + 5, 9, 3);
+    // X
+    g.lineStyle(3, ink, 1);
+    g.lineBetween(x - 6, y - 7, x + 4, y + 7);
+    g.lineBetween(x + 4, y - 7, x - 6, y + 7);
     // I
-    g.fillRect(x + 7, y - 7, 3, 14);
+    g.fillStyle(ink, 1);
+    g.fillRect(x + 7, y - 8, 3.5, 16);
     // T
-    g.fillRect(x + 12, y - 7, 9, 3);
-    g.fillRect(x + 15, y - 7, 3, 14);
+    g.fillRect(x + 13, y - 8, 11, 3);
+    g.fillRect(x + 16.5, y - 8, 3.5, 16);
+    if (unlocked) {
+      g.lineStyle(2, 0xffffff, 0.35 + Math.sin(time * 5) * 0.1);
+      g.strokeRoundedRect(x - 26, y - 14, 52, 28, 5);
+    }
   }
 
   private drawKey(

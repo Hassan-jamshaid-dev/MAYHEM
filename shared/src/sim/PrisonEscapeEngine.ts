@@ -42,7 +42,7 @@ type PeEvent =
 /**
  * PRISON ESCAPE — asymmetric team chase.
  * Prisoners collect 3 keys → insert at vault → reach EXIT.
- * Guards scan with forward beams (1.2s continuous capture).
+ * Guards scan with forward beams (instant kill when PE_CAPTURE_TIME_SEC <= 0).
  * Movement reads held-key input every tick (left/right/up/down booleans) —
  * never impulse/one-shot; client polls a held Set online + offline.
  */
@@ -330,6 +330,8 @@ export class PrisonEscapeEngine implements GameEngine {
     const guards = this.players.filter((p) => p.role === 'guard' && p.alive);
     const prisoners = this.players.filter((p) => p.role === 'prisoner' && p.alive);
     const stillInBeam = new Set<string>();
+    const instant = PE_CAPTURE_TIME_SEC <= 0;
+    const step = instant ? 1 : dt / PE_CAPTURE_TIME_SEC;
 
     for (const g of guards) {
       for (const pr of prisoners) {
@@ -345,21 +347,25 @@ export class PrisonEscapeEngine implements GameEngine {
           )
         ) {
           stillInBeam.add(pr.id);
+          if (instant) {
+            this.captures.set(pr.id, { guardId: g.id, progress: 1 });
+            continue;
+          }
           const cur = this.captures.get(pr.id);
           if (cur && cur.guardId === g.id) {
-            cur.progress = Math.min(1, cur.progress + dt / PE_CAPTURE_TIME_SEC);
+            cur.progress = Math.min(1, cur.progress + step);
           } else if (!cur || cur.progress <= 0) {
-            this.captures.set(pr.id, { guardId: g.id, progress: dt / PE_CAPTURE_TIME_SEC });
+            this.captures.set(pr.id, { guardId: g.id, progress: step });
           } else if (cur.guardId !== g.id) {
             // Different guard: keep accumulating if already in progress with another, or switch
-            cur.progress = Math.min(1, cur.progress + dt / PE_CAPTURE_TIME_SEC);
+            cur.progress = Math.min(1, cur.progress + step);
             cur.guardId = g.id;
           }
         }
       }
     }
 
-    // Interrupt progress when leaving all beams
+    // Interrupt progress when leaving all beams; kill at full progress (instant = first frame)
     for (const [pid, cap] of [...this.captures.entries()]) {
       if (!stillInBeam.has(pid)) {
         this.captures.delete(pid);

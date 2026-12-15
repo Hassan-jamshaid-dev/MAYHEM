@@ -21,6 +21,9 @@ import {
   type TournamentConfig,
 } from '@mayhem/shared';
 import type { NetHandlers } from '../net/colyseus';
+import { getHeldKeys, retainHeldKeys } from '../hooks/heldKeys';
+import { OFFLINE_SEAT_BINDS, inputFromHeld } from '../hooks/useKeyboardInput';
+import { decideBotInput, type BotSeat } from './bots';
 
 export interface OfflinePlayer {
   id: string;
@@ -29,6 +32,7 @@ export interface OfflinePlayer {
   color: string;
   skin: string;
   trail: string;
+  isBot?: boolean;
 }
 
 /**
@@ -48,36 +52,54 @@ export class LocalMatchHost {
   private handlers: NetHandlers = {};
   private phase: string = 'lobby';
   private seed = Date.now() % 1_000_000;
-  /** Held keyboard codes — polled every sim step for continuous offline move. */
-  private heldKeys: Set<string> | null = null;
+  private fillWithBots = false;
+  private botMemory = new Map<string, BotSeat['memory']>();
+  /** Resolves when the player hits Continue between tournament rounds. */
+  private continueResolver: (() => void) | null = null;
+  private roundAdvanceAborted = false;
   lobbyCode = 'LOCAL1';
 
   configure(opts: {
     mode: MatchMode;
     gameId?: GameId;
     tournament?: TournamentConfig;
+    /** Human seats (1–4). When fillWithBots, roster pads to 4 with AI. */
     playerCount?: number;
     hostName?: string;
+    fillWithBots?: boolean;
   }) {
-    const count = Math.min(4, Math.max(1, opts.playerCount || 2));
+    const humans = Math.min(4, Math.max(1, opts.playerCount || 2));
+    this.fillWithBots = !!opts.fillWithBots && humans < 4;
     this.mode = opts.mode;
     this.tournament = opts.tournament;
     this.gameId = opts.mode === 'tournament' && opts.tournament
       ? opts.tournament.games[0]
       : opts.gameId || 'hex_fall';
-    this.players = Array.from({ length: count }, (_, i) => ({
-      id: `p${i + 1}`,
-      guestId: `offline_${i + 1}`,
-      displayName: i === 0 ? opts.hostName || 'P1' : `P${i + 1}`,
-      color: PLAYER_COLORS[i % PLAYER_COLORS.length],
-      skin: 'skin_classic',
-      trail: 'trail_none',
-    }));
+
+    const botNames = ['Bolt Bot', 'Glitch', 'Pixel', 'Nova'];
+    const total = this.fillWithBots ? 4 : humans;
+    this.players = Array.from({ length: total }, (_, i) => {
+      const isBot = i >= humans;
+      return {
+        id: `p${i + 1}`,
+        guestId: isBot ? `bot_${i + 1}` : `offline_${i + 1}`,
+        displayName: isBot
+          ? botNames[(i - humans) % botNames.length]
+          : i === 0
+            ? opts.hostName || 'P1'
+            : `P${i + 1}`,
+        color: PLAYER_COLORS[i % PLAYER_COLORS.length],
+        skin: 'skin_classic',
+        trail: 'trail_none',
+        isBot,
+      };
+    });
     this.scores.clear();
     this.players.forEach((p) => this.scores.set(p.id, 0));
     this.roundIndex = 0;
     this.roundResults = [];
     this.phase = 'lobby';
+    this.botMemory.clear();
   }
 
   setHandlers(h: NetHandlers) {
@@ -98,6 +120,7 @@ export class LocalMatchHost {
         ready: true,
         isHost: i === 0,
         score: this.scores.get(p.id) || 0,
+        isBot: !!p.isBot,
       })),
       mode: this.mode,
       gameId: this.gameId,
@@ -114,7 +137,8 @@ export class LocalMatchHost {
       gameId: this.gameId,
       tournament: this.tournament,
       playerCount: n,
-      hostName: this.players[0]?.displayName,
+      hostName: this.players.find((p) => !p.isBot)?.displayName,
+      fillWithBots: this.fillWithBots,
     });
     this.emitLobby();
   }
@@ -124,12 +148,22 @@ export class LocalMatchHost {
     this.engine.setInput(playerId, input);
   }
 
-  /** Bind the live held-key Set (mutated by keydown/keyup). Cleared on unmount. */
-  setHeldKeys(keys: Set<string> | null) {
-    this.heldKeys = keys;
+  /** @deprecated Host always polls getHeldKeys() each step — kept for API compat. */
+  setHeldKeys(_keys: Set<string> | null) {
+    // no-op: module singleton is the source of truth
+  }
+
+  getLineup(): Array<{ id: string; displayName: string; color: string; isBot: boolean }> {
+    return this.players.map((p) => ({
+      id: p.id,
+      displayName: p.displayName,
+      color: p.color,
+      isBot: !!p.isBot,
+    }));
   }
 
   start() {
+    retainHeldKeys();
     void this.beginRound();
   }
 
@@ -142,12 +176,54 @@ export class LocalMatchHost {
 
   rematch() {
     this.stop();
+    this.abortRoundAdvance();
     this.phase = 'lobby';
     this.roundIndex = 0;
     this.roundResults = [];
     this.scores.clear();
     this.players.forEach((p) => this.scores.set(p.id, 0));
     this.emitLobby();
+  }
+
+  /** Advance from intermission into the next tournament round (or no-op). */
+  continueAfterRound() {
+    if (this.phase !== 'round_results') return;
+    this.resolveContinue();
+  }
+
+  getTournamentStandings(): Array<{
+    guestId: string;
+    displayName: string;
+    color: string;
+    score: number;
+  }> {
+    return this.players
+      .map((p) => ({
+        guestId: p.guestId,
+        displayName: p.displayName,
+        color: p.color,
+        score: this.scores.get(p.id) || 0,
+      }))
+      .sort((a, b) => b.score - a.score);
+  }
+
+  private abortRoundAdvance() {
+    this.roundAdvanceAborted = true;
+    this.resolveContinue();
+  }
+
+  private resolveContinue() {
+    const resolve = this.continueResolver;
+    this.continueResolver = null;
+    resolve?.();
+  }
+
+  private waitForContinue(): Promise<void> {
+    this.roundAdvanceAborted = false;
+    this.resolveContinue();
+    return new Promise((resolve) => {
+      this.continueResolver = resolve;
+    });
   }
 
   private async beginRound() {
@@ -190,13 +266,36 @@ export class LocalMatchHost {
   }
 
   private step() {
-    // Sanity: poll held-key Set every sim tick (not keydown impulses).
-    // Split bindings → continuous move for all seats while keys stay down.
-    // Critical for prison_escape / body_swap: hold = keep moving every tick.
-    if (this.heldKeys && this.phase === 'playing') {
-      const inputs = readOfflineInputs(this.heldKeys);
-      for (const [pid, input] of Object.entries(inputs)) {
-        this.engine.setInput(pid, input);
+    // Poll module held-key Set EVERY sim tick (continuous held booleans).
+    // Never depend on keydown impulses or a React-bound Set that can go null.
+    retainHeldKeys();
+    if (this.phase === 'playing') {
+      const held = getHeldKeys();
+      const inputs = readOfflineInputs(held);
+      for (const p of this.players) {
+        if (p.isBot) continue;
+        const input = inputs[p.id];
+        if (input) this.engine.setInput(p.id, input);
+      }
+      // Bots: decision module → setInput (separate from render).
+      const snapPreview = this.engine.getSnapshot(this.tick, 'playing');
+      for (const p of this.players) {
+        if (!p.isBot) continue;
+        let mem = this.botMemory.get(p.id);
+        if (!mem) {
+          mem = {};
+          this.botMemory.set(p.id, mem);
+        }
+        const botInput = decideBotInput({
+          gameId: this.gameId,
+          state: snapPreview,
+          selfId: p.id,
+          memory: mem,
+          dt: TICK_MS / 1000,
+          // Stable match seed — bots.ts adds seat hash (tick jitter causes vibration)
+          seed: this.seed,
+        });
+        this.engine.setInput(p.id, botInput);
       }
     }
     const dt = TICK_MS / 1000;
@@ -211,6 +310,7 @@ export class LocalMatchHost {
   }
 
   private async endRound() {
+    this.phase = 'round_results';
     const placements = this.engine.getPlacements();
     for (const p of placements) {
       this.scores.set(p.id, (this.scores.get(p.id) || 0) + placementPoints(p.place));
@@ -227,13 +327,17 @@ export class LocalMatchHost {
     };
     this.roundResults.push(result);
     this.handlers.onRoundEnd?.(result);
-    await sleep(2000);
 
     const total = this.mode === 'tournament' && this.tournament ? this.tournament.rounds : 1;
     if (this.roundIndex + 1 < total) {
+      // Wait for Continue — stay on play screen, no lobby detour.
+      await this.waitForContinue();
+      if (this.roundAdvanceAborted || this.phase === 'lobby') return;
       this.roundIndex += 1;
       await this.beginRound();
     } else {
+      await sleep(900);
+      if (this.roundAdvanceAborted || this.phase === 'lobby') return;
       this.endMatch();
     }
   }
@@ -289,26 +393,9 @@ function offlineMatchDurationSec(gameId: GameId, mode: MatchMode): number {
 
 /** Keyboard split bindings for offline play */
 export function readOfflineInputs(keys: Set<string>): Record<string, PlayerInput> {
-  const mk = (
-    left: string[],
-    right: string[],
-    up: string[],
-    down: string[],
-    action: string[],
-    action2: string[]
-  ): PlayerInput => ({
-    left: left.some((k) => keys.has(k)),
-    right: right.some((k) => keys.has(k)),
-    up: up.some((k) => keys.has(k)),
-    down: down.some((k) => keys.has(k)),
-    action: action.some((k) => keys.has(k)),
-    action2: action2.some((k) => keys.has(k)),
-  });
-
-  return {
-    p1: mk(['KeyA'], ['KeyD'], ['KeyW'], ['KeyS'], ['Space'], ['KeyF']),
-    p2: mk(['ArrowLeft'], ['ArrowRight'], ['ArrowUp'], ['ArrowDown'], ['Enter'], ['ShiftRight']),
-    p3: mk(['KeyJ'], ['KeyL'], ['KeyI'], ['KeyK'], ['KeyU'], ['KeyO']),
-    p4: mk(['Numpad4'], ['Numpad6'], ['Numpad8'], ['Numpad5'], ['Numpad0'], ['Numpad1']),
-  };
+  const out: Record<string, PlayerInput> = {};
+  for (const [id, bind] of Object.entries(OFFLINE_SEAT_BINDS)) {
+    out[id] = inputFromHeld(keys, bind);
+  }
+  return out;
 }

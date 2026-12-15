@@ -9,6 +9,7 @@ export const ClientMsg = {
   SET_TOURNAMENT: 'set_tournament',
   PICK_GAME: 'pick_game',
   PLAYER_INPUT: 'player_input',
+  CONTINUE_ROUND: 'continue_round',
   REMATCH: 'rematch',
   LEAVE: 'leave',
   CHAT: 'chat',

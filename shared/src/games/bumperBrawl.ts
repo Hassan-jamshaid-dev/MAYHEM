@@ -1,7 +1,9 @@
 import type { Vec2 } from '../types';
 
-export const BUMPER_ARENA_RADIUS = 280;
-export const BUMPER_PLAYER_RADIUS = 22;
+/** ~0.75× prior 280 — tighter oily arena, spawns scale with radius. */
+export const BUMPER_ARENA_RADIUS = 210;
+/** Larger Matter hitbox / body for meatier collisions. */
+export const BUMPER_PLAYER_RADIUS = 28;
 
 /**
  * Matter.js engine substep (seconds). Velocities handed to Matter are
@@ -29,7 +31,7 @@ export const BUMPER_MAX_SPEED = 195;
 export const BUMPER_REVERSE_MAX = 95;
 export const BUMPER_BOUNCE = 0.97;
 /** Extra hit punch on top of restitution (skilled KO still possible). */
-export const BUMPER_KNOCKBACK = 1.5;
+export const BUMPER_KNOCKBACK = 2.4;
 /**
  * Fraction of lateral velocity kept while steering.
  * Higher = oilier drift / ice-rink slide.
