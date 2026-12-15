@@ -1,7 +1,7 @@
 import type { Vec2 } from '../types';
 
-/** ~0.75× prior 280 — tighter oily arena, spawns scale with radius. */
-export const BUMPER_ARENA_RADIUS = 210;
+/** ~0.83× prior 210 — tighter oily arena; spawns/elim scale with radius. */
+export const BUMPER_ARENA_RADIUS = 175;
 /** Larger Matter hitbox / body for meatier collisions. */
 export const BUMPER_PLAYER_RADIUS = 28;
 
@@ -29,9 +29,10 @@ export const BUMPER_STEER_RATE = 2.45;
 export const BUMPER_MAX_SPEED = 195;
 /** Reverse speed cap (world units / sec). */
 export const BUMPER_REVERSE_MAX = 95;
-export const BUMPER_BOUNCE = 0.97;
-/** Extra hit punch on top of restitution (skilled KO still possible). */
-export const BUMPER_KNOCKBACK = 2.4;
+/** Near-max restitution — collisions fling hard on the oily floor. */
+export const BUMPER_BOUNCE = 0.99;
+/** Extra hit punch on top of restitution (~1.75× prior 2.4). */
+export const BUMPER_KNOCKBACK = 4.2;
 /**
  * Fraction of lateral velocity kept while steering.
  * Higher = oilier drift / ice-rink slide.

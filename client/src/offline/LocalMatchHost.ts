@@ -6,7 +6,7 @@ import {
   PRISON_ESCAPE_DURATION_SEC,
   PLAYER_COLORS,
   QUICK_MATCH_DURATION_SEC,
-  TICK_MS,
+  OFFLINE_TICK_MS,
   coinsForPlace,
   createEmptyInput,
   createEngine,
@@ -41,7 +41,10 @@ export interface OfflinePlayer {
 export class LocalMatchHost {
   private engine = createEngine('hex_fall');
   private tick = 0;
-  private interval: ReturnType<typeof setInterval> | null = null;
+  /** rAF handle for 60Hz offline sim (not setInterval — avoids 20Hz staircase). */
+  private rafId: number | null = null;
+  private tickAcc = 0;
+  private lastFrameTs = 0;
   private mode: MatchMode = 'quick';
   private gameId: GameId = 'hex_fall';
   private tournament?: TournamentConfig;
@@ -168,10 +171,36 @@ export class LocalMatchHost {
   }
 
   stop() {
-    if (this.interval) {
-      clearInterval(this.interval);
-      this.interval = null;
+    if (this.rafId != null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
+    this.tickAcc = 0;
+    this.lastFrameTs = 0;
+  }
+
+  /** Fixed-step offline sim driven by rAF (OFFLINE_TICK_RATE). */
+  private startSimLoop() {
+    this.stop();
+    this.tickAcc = 0;
+    this.lastFrameTs = performance.now();
+    const stepDt = OFFLINE_TICK_MS / 1000;
+    const frame = (now: number) => {
+      this.rafId = requestAnimationFrame(frame);
+      if (this.phase !== 'playing') return;
+      const raw = (now - this.lastFrameTs) / 1000;
+      this.lastFrameTs = now;
+      // Clamp so tab-return doesn't spiral; still catch up a few steps.
+      this.tickAcc += Math.min(0.08, Math.max(0, raw));
+      let steps = 0;
+      while (this.tickAcc >= stepDt && steps < 5) {
+        this.tickAcc -= stepDt;
+        this.step();
+        steps += 1;
+        if (this.phase !== 'playing') break;
+      }
+    };
+    this.rafId = requestAnimationFrame(frame);
   }
 
   rematch() {
@@ -262,20 +291,21 @@ export class LocalMatchHost {
     this.handlers.onCountdown?.(0);
     this.phase = 'playing';
 
-    this.interval = setInterval(() => this.step(), TICK_MS);
+    this.startSimLoop();
   }
 
   private step() {
     // Poll module held-key Set EVERY sim tick (continuous held booleans).
     // Never depend on keydown impulses or a React-bound Set that can go null.
     retainHeldKeys();
+    const dt = OFFLINE_TICK_MS / 1000;
     if (this.phase === 'playing') {
       const held = getHeldKeys();
       const inputs = readOfflineInputs(held);
       for (const p of this.players) {
         if (p.isBot) continue;
-        const input = inputs[p.id];
-        if (input) this.engine.setInput(p.id, input);
+        // Always setInput — empty held still clears axes so we never stick.
+        this.engine.setInput(p.id, inputs[p.id] ?? createEmptyInput());
       }
       // Bots: decision module → setInput (separate from render).
       const snapPreview = this.engine.getSnapshot(this.tick, 'playing');
@@ -291,14 +321,13 @@ export class LocalMatchHost {
           state: snapPreview,
           selfId: p.id,
           memory: mem,
-          dt: TICK_MS / 1000,
+          dt,
           // Stable match seed — bots.ts adds seat hash (tick jitter causes vibration)
           seed: this.seed,
         });
         this.engine.setInput(p.id, botInput);
       }
     }
-    const dt = TICK_MS / 1000;
     this.tick += 1;
     this.engine.update(dt);
     const snap: GameStateSnapshot = this.engine.getSnapshot(this.tick, 'playing');

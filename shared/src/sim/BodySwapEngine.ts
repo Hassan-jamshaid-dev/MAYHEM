@@ -141,19 +141,23 @@ export class BodySwapEngine implements GameEngine {
       if (p.input.down) dy += 1;
       if (dx || dy) {
         const len = Math.hypot(dx, dy) || 1;
-        p.x += (dx / len) * BODY_SWAP_SPEED * dt;
-        p.y += (dy / len) * BODY_SWAP_SPEED * dt;
-        p.vx = (dx / len) * BODY_SWAP_SPEED;
-        p.vy = (dy / len) * BODY_SWAP_SPEED;
+        const ux = dx / len;
+        const uy = dy / len;
+        // Substep + axis-independent slide so held keys keep floating along boards.
+        const dist = BODY_SWAP_SPEED * dt;
+        const steps = Math.max(1, Math.ceil(dist / 6));
+        const sx = (ux * dist) / steps;
+        const sy = (uy * dist) / steps;
+        for (let i = 0; i < steps; i++) {
+          this.slideBodySwap(p, sx, sy);
+        }
+        p.vx = ux * BODY_SWAP_SPEED;
+        p.vy = uy * BODY_SWAP_SPEED;
         p.angle = Math.atan2(dy, dx);
       } else {
         p.vx = 0;
         p.vy = 0;
       }
-      const cleared = resolveBoardCollisions(p.x, p.y, BODY_SWAP_PLAYER_RADIUS);
-      const c = clampToArena(cleared.x, cleared.y, BODY_SWAP_PLAYER_RADIUS);
-      p.x = c.x;
-      p.y = c.y;
     }
 
     // Face nearest foe when idle so swords aim at someone.
@@ -177,6 +181,33 @@ export class BodySwapEngine implements GameEngine {
 
     const alive = this.players.filter((x) => x.alive);
     if (alive.length <= 1 || this.timeLeft <= 0) this.finish();
+  }
+
+  /** Move with board slide — blocked axis does not cancel free-axis travel. */
+  private slideBodySwap(p: SimPlayer, sx: number, sy: number) {
+    const r = BODY_SWAP_PLAYER_RADIUS;
+    const full = resolveBoardCollisions(p.x + sx, p.y + sy, r);
+    const fullC = clampToArena(full.x, full.y, r);
+    const fullProg = Math.hypot(fullC.x - p.x, fullC.y - p.y);
+    const want = Math.hypot(sx, sy);
+    if (want < 1e-6 || fullProg >= want * 0.85) {
+      p.x = fullC.x;
+      p.y = fullC.y;
+      return;
+    }
+    // Axis slide when diagonal hits cover
+    if (sx !== 0) {
+      const ox = resolveBoardCollisions(p.x + sx, p.y, r);
+      const cx = clampToArena(ox.x, ox.y, r);
+      p.x = cx.x;
+      p.y = cx.y;
+    }
+    if (sy !== 0) {
+      const oy = resolveBoardCollisions(p.x, p.y + sy, r);
+      const cy = clampToArena(oy.x, oy.y, r);
+      p.x = cy.x;
+      p.y = cy.y;
+    }
   }
 
   private tickFireBuffs(dt: number) {

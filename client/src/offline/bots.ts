@@ -469,7 +469,7 @@ function botKoth(ctx: BotContext, self: PlayerStateSnapshot): PlayerInput {
 
 function botBumper(ctx: BotContext, self: PlayerStateSnapshot): PlayerInput {
   const ent = ctx.state.entities as { arenaRadius?: number };
-  const arenaR = ent.arenaRadius ?? 210;
+  const arenaR = ent.arenaRadius ?? 175;
   const rival = nearest(self, ctx.state.players);
   const face = self.angle || 0;
   const fx = Math.cos(face);

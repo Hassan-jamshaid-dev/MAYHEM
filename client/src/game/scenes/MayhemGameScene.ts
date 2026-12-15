@@ -1,12 +1,17 @@
 import Phaser from 'phaser';
 import {
+  BODY_SWAP_PLAYER_RADIUS,
   BODY_SWAP_SPEED,
   HEX_LAYER_COUNT,
   HEX_RADIUS,
   KOTH_MAX_SPEED,
+  PE_BODY_RADIUS,
   PE_CELL,
   PE_GUARD_SPEED,
   PE_PRISONER_SPEED,
+  canMoveTo,
+  clampToArena,
+  resolveBoardCollisions,
   type GameStateSnapshot,
 } from '@mayhem/shared';
 import {
@@ -163,17 +168,56 @@ export class MayhemGameScene extends Phaser.Scene {
     syncHeldFromPhaser((code) => this.phaserKeyByCode.get(code)?.isDown === true);
   }
 
-  /** Predict local render from held keys between 20Hz authority ticks. */
+  /**
+   * Predict local render from held keys every frame.
+   * Authority soft-corrects residual error only — never replaces this for continuous hold.
+   */
   private predictLocal(ip: InterpPlayer, dt: number) {
     if (!this.state || this.state.phase !== 'playing' || !ip.alive) return;
     if (!this.localIds.has(ip.id)) return;
+    retainHeldKeys();
     const held = getHeldKeys();
     const { dx, dy } = moveDirFromHeld(ip.id, held);
     if (!dx && !dy) return;
     const speed = this.localMoveSpeed(ip);
     if (speed <= 0) return;
-    ip.render.x += dx * speed * dt;
-    ip.render.y += dy * speed * dt;
+    const mx = dx * speed * dt;
+    const my = dy * speed * dt;
+    if (this.state.gameId === 'prison_escape') {
+      const grid = (this.state.entities.grid as number[][]) || [];
+      if (grid.length) {
+        this.predictPeSlide(ip, grid, mx, my);
+        return;
+      }
+    }
+    if (this.state.gameId === 'body_swap') {
+      ip.render.x += mx;
+      ip.render.y += my;
+      const cleared = resolveBoardCollisions(ip.render.x, ip.render.y, BODY_SWAP_PLAYER_RADIUS);
+      const c = clampToArena(cleared.x, cleared.y, BODY_SWAP_PLAYER_RADIUS);
+      ip.render.x = c.x;
+      ip.render.y = c.y;
+      return;
+    }
+    ip.render.x += mx;
+    ip.render.y += my;
+  }
+
+  /** Axis-independent PE slide — blocked axis must not cancel the free axis. */
+  private predictPeSlide(ip: InterpPlayer, grid: number[][], mx: number, my: number) {
+    const r = PE_BODY_RADIUS;
+    if (canMoveTo(grid, ip.render.x + mx, ip.render.y + my, r)) {
+      ip.render.x += mx;
+      ip.render.y += my;
+      return;
+    }
+    // Free-axis slide (mirrors PrisonEscapeEngine.trySlideStep)
+    if (mx !== 0 && canMoveTo(grid, ip.render.x + mx, ip.render.y, r)) {
+      ip.render.x += mx;
+    }
+    if (my !== 0 && canMoveTo(grid, ip.render.x, ip.render.y + my, r)) {
+      ip.render.y += my;
+    }
   }
 
   private localMoveSpeed(ip: InterpPlayer): number {
@@ -407,9 +451,10 @@ export class MayhemGameScene extends Phaser.Scene {
         ip.prev = { ...ip.target };
         ip.target = { x: p.x, y: p.y };
         // Large authority jumps (swap / respawn / capture): hard-snap local render
+        // Keep threshold high so normal predict drift never snaps (stutter source).
         if (this.localIds.has(p.id)) {
           const jump = Math.hypot(ip.render.x - p.x, ip.render.y - p.y);
-          if (jump > 80) {
+          if (jump > 96) {
             ip.render.x = p.x;
             ip.render.y = p.y;
           }
@@ -633,7 +678,9 @@ export class MayhemGameScene extends Phaser.Scene {
     this.fx.clear();
     this.overlay.clear();
 
-    // Local: soft-correct to authority then predict from held keys (smooth 60fps hold).
+    // Local humans: predict FIRST from held keys every frame, then gently bleed
+    // residual authority error (deadzone). Soft-correct-before-predict was fighting
+    // held-key motion → mid-hold stutter / rubber-band at 20Hz.
     // Remote: exponential follow.
     const isBodySwap = this.state?.gameId === 'body_swap';
     const isPrison = this.state?.gameId === 'prison_escape';
@@ -643,25 +690,43 @@ export class MayhemGameScene extends Phaser.Scene {
       const k = 1 - Math.pow(0.001, dt); // smooth exponential
       const isLocal = this.localIds.has(ip.id);
       const remoteBoost = isBodySwap
-        ? 30
+        ? 52
         : isPrison
-          ? 55
+          ? 70
           : isKoth
             ? 28
             : isBumper
               ? 26
               : 16;
       if (isLocal) {
-        // Soft reconcile when we client-predict; hard-snap when prediction N/A (e.g. bumper)
         const canPredict = this.localMoveSpeed(ip) > 0;
-        const corr = canPredict ? Math.min(1, dt * 14) : 1;
-        ip.render.x += (ip.target.x - ip.render.x) * corr;
-        ip.render.y += (ip.target.y - ip.render.y) * corr;
-        if (canPredict) this.predictLocal(ip, dt);
+        if (canPredict) {
+          this.predictLocal(ip, dt);
+          const ex = ip.target.x - ip.render.x;
+          const ey = ip.target.y - ip.render.y;
+          const err = Math.hypot(ex, ey);
+          if (err > 96) {
+            // Teleport / capture / swap — hard-snap only when error is huge
+            ip.render.x = ip.target.x;
+            ip.render.y = ip.target.y;
+          } else if (err > 5) {
+            // Gentle bleed; deadzone ≤5px so continuous predict owns the feel
+            const corrRate = isPrison || isBodySwap ? 2.8 : 5;
+            const corr = Math.min(1, dt * corrRate);
+            ip.render.x += ex * corr;
+            ip.render.y += ey * corr;
+          }
+        } else {
+          // Bumper etc — authority owns pose (facing+throttle, not WASD translate)
+          ip.render.x = ip.target.x;
+          ip.render.y = ip.target.y;
+        }
       } else {
         const follow = Math.min(
           1,
-          isPrison ? Math.max(k * remoteBoost, dt * 36) : k * remoteBoost
+          isPrison || isBodySwap
+            ? Math.max(k * remoteBoost, dt * (isPrison ? 42 : 38))
+            : k * remoteBoost
         );
         ip.render.x += (ip.target.x - ip.render.x) * follow;
         ip.render.y += (ip.target.y - ip.render.y) * follow;
@@ -1046,7 +1111,7 @@ export class MayhemGameScene extends Phaser.Scene {
   }
 
   private drawBumper(cx: number, cy: number) {
-    const radius = (this.state!.entities.arenaRadius as number) || 280;
+    const radius = (this.state!.entities.arenaRadius as number) || 175;
     const impacts =
       (this.state!.entities.impacts as Array<{ x: number; y: number; power: number }>) || [];
     const dt = Math.min(0.05, this.game.loop.delta / 1000);

@@ -42,7 +42,8 @@ type PeEvent =
 /**
  * PRISON ESCAPE — asymmetric team chase.
  * Prisoners collect 3 keys → insert at vault → reach EXIT.
- * Guards scan with forward beams (instant kill when PE_CAPTURE_TIME_SEC <= 0).
+ * Guards scan with forward beams that penetrate walls/crates (no LOS block).
+ * Capture charges over PE_CAPTURE_TIME_SEC continuous time in beam.
  * Movement reads held-key input every tick (left/right/up/down booleans) —
  * never impulse/one-shot; client polls a held Set online + offline.
  */
@@ -203,16 +204,16 @@ export class PrisonEscapeEngine implements GameEngine {
       p.y += my;
       return;
     }
-    // Axis-independent slide (keeps hold-keys advancing on the free axis)
+    // Axis-independent slide: a blocked axis must NEVER cancel the free axis.
     const x0 = p.x;
     const y0 = p.y;
     if (mx !== 0 && canMoveTo(this.grid, p.x + mx, p.y, r)) {
       p.x += mx;
     } else if (mx !== 0) {
-      for (const nudge of [-8, 8, -14, 14, -20, 20]) {
-        if (canMoveTo(this.grid, p.x + mx, p.y + nudge * 0.35, r * 0.85)) {
+      for (const nudge of [-6, 6, -12, 12, -18, 18, -26, 26]) {
+        if (canMoveTo(this.grid, p.x + mx, p.y + nudge * 0.4, r * 0.78)) {
           p.x += mx;
-          p.y += nudge * 0.32;
+          p.y += nudge * 0.36;
           break;
         }
       }
@@ -220,21 +221,21 @@ export class PrisonEscapeEngine implements GameEngine {
     if (my !== 0 && canMoveTo(this.grid, p.x, p.y + my, r)) {
       p.y += my;
     } else if (my !== 0) {
-      for (const nudge of [-8, 8, -14, 14, -20, 20]) {
-        if (canMoveTo(this.grid, p.x + nudge * 0.35, p.y + my, r * 0.85)) {
+      for (const nudge of [-6, 6, -12, 12, -18, 18, -26, 26]) {
+        if (canMoveTo(this.grid, p.x + nudge * 0.4, p.y + my, r * 0.78)) {
           p.y += my;
-          p.x += nudge * 0.32;
+          p.x += nudge * 0.36;
           break;
         }
       }
     }
-    // Last-ditch: tiny probe so held keys don't glue on crate/wall corners
+    // Corner glue: micro-probe so held keys don't flatline on crate corners
     if (p.x === x0 && p.y === y0) {
-      if (mx !== 0 && canMoveTo(this.grid, p.x + Math.sign(mx) * 2.5, p.y, r * 0.8)) {
-        p.x += Math.sign(mx) * 2.5;
+      if (mx !== 0 && canMoveTo(this.grid, p.x + Math.sign(mx) * 3.2, p.y, r * 0.72)) {
+        p.x += Math.sign(mx) * 3.2;
       }
-      if (my !== 0 && canMoveTo(this.grid, p.x, p.y + Math.sign(my) * 2.5, r * 0.8)) {
-        p.y += Math.sign(my) * 2.5;
+      if (my !== 0 && canMoveTo(this.grid, p.x, p.y + Math.sign(my) * 3.2, r * 0.72)) {
+        p.y += Math.sign(my) * 3.2;
       }
     }
   }
@@ -365,7 +366,7 @@ export class PrisonEscapeEngine implements GameEngine {
       }
     }
 
-    // Interrupt progress when leaving all beams; kill at full progress (instant = first frame)
+    // Leave beam → progress clears; full charge → capture (walls never interrupt LOS)
     for (const [pid, cap] of [...this.captures.entries()]) {
       if (!stillInBeam.has(pid)) {
         this.captures.delete(pid);

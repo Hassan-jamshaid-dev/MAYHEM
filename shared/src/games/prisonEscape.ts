@@ -7,8 +7,8 @@ export const PE_ROWS = 15;
 /** Tuned for tense chase: snappy continuous move, polished feel. */
 export const PE_PRISONER_SPEED = 218;
 export const PE_GUARD_SPEED = 232;
-/** Slightly smaller than visual — less sticky corners while held-key sliding. */
-export const PE_BODY_RADIUS = 9;
+/** Smaller than visual — soft corners so held-key slides don't glue. */
+export const PE_BODY_RADIUS = 8;
 
 /** Walk-over pickup + auto vault insert (no interact required). */
 export const PE_PICKUP_RADIUS = 28;
@@ -16,11 +16,14 @@ export const PE_VAULT_INSERT_RADIUS = 42;
 /** Legacy interact radius (manual insert fallback). */
 export const PE_INTERACT_RADIUS = 38;
 
-/** Forward scan beam — longer ×1.5, wider ×2; instant kill on first frame in beam. */
+/**
+ * Forward scan beam — longer ×1.5, wider ×2.
+ * Penetrates walls/crates/bars (no LOS clipping); full length always.
+ */
 export const PE_BEAM_LENGTH = 139.5;
 export const PE_BEAM_HALF_WIDTH = 27;
-/** 0 = catch on first frame inside beam (no charge bar). */
-export const PE_CAPTURE_TIME_SEC = 0;
+/** Continuous seconds in beam to capture (progress bar while charging). 0 = instant. */
+export const PE_CAPTURE_TIME_SEC = 1.3;
 
 export const PE_PRISONER_COLOR = '#FF8C00';
 export const PE_GUARD_COLOR = '#1B3A6B';
@@ -223,17 +226,17 @@ export function peKeySpawnSets(): Vec2[][] {
 }
 
 export function canMoveTo(grid: number[][], x: number, y: number, radius = PE_BODY_RADIUS): boolean {
-  // Cardinal + light diagonals — soft radius so corners don't glue held-key motion
-  const soft = radius * 0.88;
+  // Cardinal + light diagonals — softer radius so corners don't glue held-key motion
+  const soft = radius * 0.72;
   const samples = [
     [1, 0],
     [-1, 0],
     [0, 1],
     [0, -1],
-    [0.65, 0.65],
-    [-0.65, 0.65],
-    [0.65, -0.65],
-    [-0.65, -0.65],
+    [0.55, 0.55],
+    [-0.55, 0.55],
+    [0.55, -0.55],
+    [-0.55, -0.55],
   ];
   for (const [sx, sy] of samples) {
     const px = x + sx * soft;
@@ -258,7 +261,10 @@ export function peKeyHandOffset(angle: number): Vec2 {
   };
 }
 
-/** Point-in-oriented rectangle (forward beam on floor). */
+/**
+ * Point-in-oriented rectangle (forward beam on floor).
+ * Intentionally ignores walls/crates — laser penetrates solid cells.
+ */
 export function pointInBeam(
   px: number,
   py: number,

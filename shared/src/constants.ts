@@ -8,8 +8,17 @@ export const MIN_PLAYERS = 2;
 export const ROOM_CODE_LENGTH = 6;
 export const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+/** Online / server authoritative tick rate. */
 export const TICK_RATE = 20;
 export const TICK_MS = 1000 / TICK_RATE;
+
+/**
+ * Offline same-device sim rate — high enough that held-key movement feels
+ * arcade-continuous without relying solely on client prediction.
+ * Online stays at TICK_RATE; only LocalMatchHost uses this.
+ */
+export const OFFLINE_TICK_RATE = 60;
+export const OFFLINE_TICK_MS = 1000 / OFFLINE_TICK_RATE;
 
 export const QUICK_MATCH_DURATION_SEC = 120;
 export const TOURNAMENT_ROUNDS_OPTIONS = [3, 5] as const;

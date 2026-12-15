@@ -19,8 +19,8 @@ import {
 
 export const BODY_SWAP_ARENA_W = 720;
 export const BODY_SWAP_ARENA_H = 480;
-/** Party pacing — snappy float duel (was ~182 → 280; 380 feels zippy). */
-export const BODY_SWAP_SPEED = 380;
+/** Party pacing — snappy float duel (was ~182 → 280 → 380; 400 keeps zip without blur). */
+export const BODY_SWAP_SPEED = 400;
 export const BODY_SWAP_PLAYER_RADIUS = 14;
 
 export {

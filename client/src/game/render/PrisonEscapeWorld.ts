@@ -210,28 +210,6 @@ export class PrisonEscapeWorld {
       }
     }
 
-    for (const beam of ctx.beams) {
-      const prog =
-        ctx.captures.find((c) => c.guardId === beam.guardId)?.progress ??
-        ctx.captures.find((c) => {
-          const guard = ctx.players.find((p) => p.id === beam.guardId);
-          if (!guard) return false;
-          const pr = ctx.players.find((p) => p.id === c.prisonerId);
-          return !!pr && Math.hypot(pr.render.x - beam.x, pr.render.y - beam.y) < beam.length;
-        })?.progress ??
-        0;
-      this.drawBeam(
-        g,
-        ox + beam.x,
-        oy + beam.y,
-        beam.angle,
-        beam.length,
-        beam.halfWidth,
-        ctx.time,
-        prog
-      );
-    }
-
     this.drawVault(g, fx, ox + ctx.vault.x, oy + ctx.vault.y, ctx.vault, ctx.time);
 
     for (const ex of ctx.exits) {
@@ -251,6 +229,29 @@ export class PrisonEscapeWorld {
 
     this.drawLamps(g, fx, grid, ox, oy, ctx.time);
 
+    // Scan beams AFTER walls/crates so laser visually penetrates solids (no LOS clip).
+    for (const beam of ctx.beams) {
+      const prog =
+        ctx.captures.find((c) => c.guardId === beam.guardId)?.progress ??
+        ctx.captures.find((c) => {
+          const guard = ctx.players.find((p) => p.id === beam.guardId);
+          if (!guard) return false;
+          const pr = ctx.players.find((p) => p.id === c.prisonerId);
+          return !!pr && Math.hypot(pr.render.x - beam.x, pr.render.y - beam.y) < beam.length;
+        })?.progress ??
+        0;
+      this.drawBeam(
+        overlay,
+        ox + beam.x,
+        oy + beam.y,
+        beam.angle,
+        beam.length,
+        beam.halfWidth,
+        ctx.time,
+        prog
+      );
+    }
+
     for (const ring of this.relocateRings) {
       const t = ring.life;
       const rad = 10 + (1 - t) * 28;
@@ -267,12 +268,12 @@ export class PrisonEscapeWorld {
       this.drawKey(g, fx, ox + key.x, oy + key.y + bob, ctx.time, false);
     }
 
-    // Capture charge bar only while charging (>0 and <1). Instant kill uses onCapture flash.
+    // Capture charge bar while charging (1.3s continuous in beam).
     for (const cap of ctx.captures) {
-      if (cap.progress <= 0.04 || cap.progress >= 1) continue;
+      if (cap.progress <= 0 || cap.progress >= 1) continue;
       const ip = ctx.players.find((p) => p.id === cap.prisonerId);
       if (!ip) continue;
-      this.drawCaptureBar(g, ox + ip.render.x, oy + ip.render.y - 36, cap.progress);
+      this.drawCaptureBar(overlay, ox + ip.render.x, oy + ip.render.y - 36, cap.progress);
     }
 
     const active = new Set<string>();
